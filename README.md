@@ -58,12 +58,14 @@ Point MetaMask BNB Smart Chain Testnet RPC at `http://127.0.0.1:8545` if you wan
 
 ## Testnet addresses
 
-Not deployed yet. After a testnet deploy, addresses are written to `web/config/deployment.json`.
+Deployed on BSC Testnet (chain 97) on 29 December 2026. Addresses are in `web/config/deployment.json`. Sourcify reports an exact match for both contracts. BscScan verification was skipped because the Etherscan API key is not available.
 
-| Contract | Address |
-| --- | --- |
-| MockUSDT (tUSDT) | pending |
-| NullTraceVault | pending |
+| Contract | Address | BscScan testnet |
+| --- | --- | --- |
+| MockUSDT (tUSDT) | `0xB39C0ACb7F0e8200966d837415f35Fc5c5B1Bc1b` | https://testnet.bscscan.com/address/0xB39C0ACb7F0e8200966d837415f35Fc5c5B1Bc1b |
+| NullTraceVault | `0xCB7C1cA758A2d3d1BbCB81a3fD756dBc395F4Bac` | https://testnet.bscscan.com/address/0xCB7C1cA758A2d3d1BbCB81a3fD756dBc395F4Bac |
+
+Deploy transactions: [MockUSDT](https://testnet.bscscan.com/tx/0xfbd5eb1fef61999eb8adfcfaf6facaeb0a1da15d67486f4e6cab4dad6935748c), [NullTraceVault](https://testnet.bscscan.com/tx/0x72f1a57354445137b1429a686c17b586154d02de80d2e5ae896b28559c0fccc8).
 
 ```bash
 export PRIVATE_KEY=0x...   # testnet key only; never commit it

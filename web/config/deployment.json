@@ -6,9 +6,9 @@
     "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
     "https://bsc-testnet.drpc.org"
   ],
-  "mockUsdt": "0x0000000000000000000000000000000000000000",
-  "nullTraceVault": "0x0000000000000000000000000000000000000000",
-  "deployer": "0x0000000000000000000000000000000000000000",
-  "deployed": false,
-  "deployedAt": null
+  "mockUsdt": "0xb39c0acb7f0e8200966d837415f35fc5c5b1bc1b",
+  "nullTraceVault": "0xcb7c1ca758a2d3d1bbcb81a3fd756dbc395f4bac",
+  "deployer": "0x4b23eedafe57420d1e32de0848ab4631b9c45c14",
+  "deployed": true,
+  "deployedAt": "2026-12-29T14:17:49Z"
 }

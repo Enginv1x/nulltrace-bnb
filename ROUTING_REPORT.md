@@ -56,7 +56,33 @@ Primary RPC: `https://bsc-testnet-rpc.publicnode.com`. Mixnet warmup `eth_chainI
 - The web console Simulate Clearnet Leak button issues `fetch(https://bsc-testnet-rpc.publicnode.com)` and records `BLOCKED LEAK`.
 - CSP `connect-src` allows `https://validator.nymtech.net`, `https://api.ipify.org`, `wss:`, and `'self'`. BSC RPC hosts are omitted.
 
-## 5. How to reproduce
+## 5. Deployed contracts and mixnet invoice check
+
+Deployed 29 December 2026 on BSC Testnet. Source is an exact match on Sourcify. BscScan source verification needs an API key, so it was not submitted.
+
+| Contract | Address | Deploy tx |
+| --- | --- | --- |
+| MockUSDT | `0xB39C0ACb7F0e8200966d837415f35Fc5c5B1Bc1b` | `0xfbd5eb1fef61999eb8adfcfaf6facaeb0a1da15d67486f4e6cab4dad6935748c` |
+| NullTraceVault | `0xCB7C1cA758A2d3d1BbCB81a3fD756dBc395F4Bac` | `0x72f1a57354445137b1429a686c17b586154d02de80d2e5ae896b28559c0fccc8` |
+
+The invoice flow below was signed locally and sent with `@nymproject/mix-fetch@3.1.2` to `https://bsc-testnet-rpc.publicnode.com`. Tunnel setup took 4475 ms. The first mixnet `eth_chainId` took 16297 ms and returned `0x61`. Later calls are the measured mixnet latency for that RPC.
+
+| Step | Tx | Send (ms) | Receipt (ms) | Result |
+| --- | --- | ---: | ---: | --- |
+| Faucet drip | `0xf0073c030cdbe4326e541e7f246fbeb333fa02bd49702f6441957a559eb0045f` | 2333 | 1104 | 500 tUSDT minted |
+| Create invoice 1 | `0x06cef3f19f8772fd0ab0dd022c88738493464a72ad6de2947a91b14554c0209a` | 735 | 686 | 25 tUSDT invoice opened |
+| Approve vault | `0x32d10526e47f9133b351fff9a56a28758bd675205d142ab78d44d8916e27599d` | 1148 | 856 | 25 tUSDT allowance |
+| Deposit (`payInvoice`) | `0x2f7a2e36c9401de0db39d9f0575955e04ccdc13b54227477f0049af96e3f3d8c` | 828 | 604 | invoice status Paid |
+
+| Read | Latency (ms) | Value |
+| --- | ---: | --- |
+| `invoiceCount` | 724 | 1 |
+| `getInvoice(1)` | 645 | status Paid, amount 25 tUSDT |
+| `vaultStats` | 745 | invoiceCount 1, paidCount 1 |
+| payer `balanceOf` | 2710 | 475 tUSDT |
+| vault `balanceOf` | 693 | 25 tUSDT |
+
+## 6. How to reproduce
 
 ```bash
 npm run self-test -w proxy
