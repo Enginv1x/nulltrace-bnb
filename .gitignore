@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+contracts/cache/
+contracts/out/
+contracts/broadcast/
+.DS_Store
+npm-debug.log*
+web/tsconfig.tsbuildinfo
+proxy/dist/
