@@ -2,20 +2,22 @@
 
 Verified against live Nym mixnet and BSC Testnet (`chainId 97` / `0x61`) on 28 December 2026.
 
-Committed documents use RFC 5737 documentation addresses for the client IP. Live detected IPs are shown only in the browser session.
+Live detected IPs are shown only in the browser session. The table below uses `203.0.113.10` as a documentation stand-in for the client IP.
 
 ## 1. Outbound flow inventory
 
 | Flow | Path | Notes |
 | --- | --- | --- |
 | BSC JSON-RPC (`eth_*`) from the web console | Mixnet | viem transport, `fetchFn = mixFetch`, timeout 60s |
-| Signed transaction broadcast | Mixnet | Raw tx sent with the mixnet public client |
+| Signed transaction broadcast | Mixnet | Raw tx sent with the mixnet public client when the wallet can sign offline |
+| Wallet `eth_sendTransaction` fallback | Wallet RPC | Used with a stock MetaMask install; point MetaMask at the local proxy to keep that hop on Nym |
 | Local proxy JSON-RPC (`127.0.0.1:8545`) | Mixnet | Fail-closed, no clearnet fallback |
 | Mixnet IP echo `https://api.ipify.org?format=json` | Mixnet | Source-IP proof |
 | `https://validator.nymtech.net` topology lookup | Clearnet bootstrap | Required before mixnet traffic exists |
 | Nym entry gateway WebSocket | Clearnet bootstrap | Observed gateway: `wss://exits-nl-19.aurorasky.org:9001/` |
 | Direct IP echo for comparison | Clearnet proof | Session-only; committed value is `203.0.113.10` |
-| Browser-direct BSC RPC | Blocked | JS leak guard and CSP `connect-src` omission |
+| Same-origin `/api/clearnet-rpc` | Clearnet baseline | Read-only allowlist: `eth_chainId`, `eth_blockNumber`, `eth_getBalance`, `eth_call` |
+| Browser-direct BSC RPC | Blocked | JS leak guard blocks the host; CSP `connect-src` omits it |
 
 ## 2. Source-IP proof
 
