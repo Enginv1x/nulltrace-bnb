@@ -1,0 +1,22 @@
+{
+  "name": "nulltrace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nym mixnet RPC guard and private invoice vault for BSC Testnet.",
+  "license": "MIT",
+  "author": "Victor Ogundele",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "proxy",
+    "web"
+  ],
+  "scripts": {
+    "start:proxy": "npm run start -w proxy",
+    "test": "npm test -w proxy",
+    "test:contracts": "cd contracts && forge test -vvv",
+    "build": "npm run build -w web",
+    "dev": "npm run dev -w web"
+  }
+}
