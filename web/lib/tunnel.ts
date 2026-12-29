@@ -10,6 +10,7 @@ export type TunnelState =
 type MixFetchModule = typeof import("@nymproject/mix-fetch");
 
 let tunnelPromise: Promise<MixFetchModule> | undefined;
+let bootstrapRecorded = false;
 
 export function ensureTunnel(): Promise<MixFetchModule> {
   if (typeof window === "undefined") {
@@ -20,13 +21,25 @@ export function ensureTunnel(): Promise<MixFetchModule> {
   tunnelPromise ??= import("@nymproject/mix-fetch")
     .then(async (mod) => {
       const started = performance.now();
-      recordFlow({
-        method: "setupMixTunnel",
-        host: "validator.nymtech.net",
-        transport: "BOOTSTRAP EXCEPTION",
-        latencyMs: 0,
-        detail: "topology lookup + entry gateway websocket",
-      });
+      if (!bootstrapRecorded) {
+        bootstrapRecorded = true;
+        recordFlow({
+          method: "GET topology",
+          host: "validator.nymtech.net",
+          transport: "BOOTSTRAP EXCEPTION",
+          exitIp: null,
+          latencyMs: 0,
+          detail: "Nym topology lookup before mixnet traffic exists",
+        });
+        recordFlow({
+          method: "WebSocket",
+          host: "nym-entry-gateway",
+          transport: "BOOTSTRAP EXCEPTION",
+          exitIp: null,
+          latencyMs: 0,
+          detail: "Nym entry gateway websocket; gateway sees the client IP",
+        });
+      }
       await mod.setupMixTunnel({ connectTimeoutMs: 60_000 });
       recordFlow({
         method: "setupMixTunnel",

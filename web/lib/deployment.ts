@@ -1,3 +1,4 @@
+import { getAddress } from "viem";
 import deployment from "@/config/deployment.json";
 
 export type Deployment = {
@@ -12,7 +13,12 @@ export type Deployment = {
   deployedAt: string | null;
 };
 
-export const DEPLOYMENT = deployment as Deployment;
+export const DEPLOYMENT: Deployment = {
+  ...(deployment as Deployment),
+  mockUsdt: getAddress(deployment.mockUsdt),
+  nullTraceVault: getAddress(deployment.nullTraceVault),
+  deployer: getAddress(deployment.deployer),
+};
 
 export function isDeployed() {
   return (

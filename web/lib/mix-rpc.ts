@@ -1,5 +1,5 @@
-import { ALL_RPCS, PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
-import { hostOf, recordFlow } from "./flow-log";
+import { ALL_RPCS, IP_ECHO_URL, PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
+import { hostOf, recordFlow, setKnownExitIp } from "./flow-log";
 import { mixFetch } from "./tunnel";
 
 function methodFromBody(body: BodyInit | null | undefined): string {
@@ -46,13 +46,41 @@ export async function mixnetFetch(input: RequestInfo | URL, init?: RequestInit):
   }
 }
 
+export async function mixnetIpLookup(): Promise<string> {
+  const started = performance.now();
+  try {
+    const response = await mixFetch(IP_ECHO_URL);
+    const json = (await response.json()) as { ip: string };
+    setKnownExitIp(json.ip);
+    recordFlow({
+      method: "GET ipify",
+      host: "api.ipify.org",
+      transport: "NYM MIXNET",
+      exitIp: json.ip,
+      latencyMs: Math.round(performance.now() - started),
+      detail: "mixnet IP echo",
+    });
+    return json.ip;
+  } catch (err) {
+    recordFlow({
+      method: "GET ipify",
+      host: "api.ipify.org",
+      transport: "NYM MIXNET",
+      latencyMs: Math.round(performance.now() - started),
+      detail: err instanceof Error ? err.message : "mixnet IP lookup failed",
+    });
+    throw err;
+  }
+}
+
 export async function mixnetJsonRpc<T = unknown>(
   method: string,
   params: unknown[] = [],
   rpcUrl: string = PRIMARY_RPC,
+  fallback = rpcUrl === PRIMARY_RPC,
 ): Promise<T> {
   const errors: string[] = [];
-  const urls = rpcUrl === PRIMARY_RPC ? [...ALL_RPCS] : [rpcUrl];
+  const urls = fallback && rpcUrl === PRIMARY_RPC ? [...ALL_RPCS] : [rpcUrl];
 
   for (const url of urls) {
     try {
@@ -85,6 +113,7 @@ export async function clearnetBenchmarkRpc<T = unknown>(method: string, params: 
     method,
     host: "origin:/api/clearnet-rpc",
     transport: "DIRECT CLEARNET",
+    exitIp: null,
     latencyMs,
     detail: "benchmark baseline via same-origin server fetch; browser-direct BSC RPC stays blocked",
   });

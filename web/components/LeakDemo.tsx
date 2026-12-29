@@ -5,7 +5,7 @@ import { PRIMARY_RPC } from "@/lib/constants";
 import { BlockedLeakError } from "@/lib/leak-guard";
 
 export function LeakDemo() {
-  const [status, setStatus] = useState<string>("Idle — click to attempt a rogue direct RPC fetch.");
+  const [status, setStatus] = useState<string>("Idle. Click to attempt a rogue direct RPC fetch.");
   const [blocked, setBlocked] = useState(false);
 
   async function simulate() {
@@ -23,7 +23,7 @@ export function LeakDemo() {
       setBlocked(true);
       setStatus(
         blockedLeak
-          ? "BLOCKED LEAK — the guard intercepted the direct BSC RPC call before any byte left."
+          ? "BLOCKED LEAK: the guard intercepted the direct BSC RPC call before any byte left."
           : `Blocked: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
@@ -36,7 +36,7 @@ export function LeakDemo() {
           <h2 className="text-sm font-semibold">Fail-Closed Kill Switch</h2>
           <p className="mt-1 max-w-2xl text-sm text-mist">
             Simulate a rogue clearnet leak to <span className="font-mono text-cyan">{PRIMARY_RPC}</span>. The JS guard
-            and CSP <span className="font-mono">connect-src</span> omit this host, so the request dies locally.
+            blocks this host, and CSP <span className="font-mono">connect-src</span> omits it, so the request dies locally.
           </p>
         </div>
         <button className="btn-leak" onClick={() => void simulate()}>

@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { encodeFunctionData, formatUnits, parseUnits, zeroAddress, type Address } from "viem";
+import { encodeFunctionData, formatUnits, parseUnits, zeroAddress, type Address, type Hash } from "viem";
 import { useAccount, useConnect, useDisconnect } from "wagmi";
 import { injected } from "wagmi";
+import { AddressLine } from "@/components/AddressLine";
 import { STATUS_LABEL, mockUsdtAbi, vaultAbi } from "@/lib/abis";
 import { DEPLOYMENT, isDeployed } from "@/lib/deployment";
-import { mixnetPublicClient, sendMixnetContractTx } from "@/lib/wallet-write";
+import { hasInjectedWallet, mixnetPublicClient, sendMixnetContractTx } from "@/lib/wallet-write";
 
 type InvoiceView = {
   id: bigint;
@@ -18,6 +19,10 @@ type InvoiceView = {
   status: number;
 };
 
+function countLabel(value: bigint, singular: string) {
+  return `${value.toString()} ${value === 1n ? singular : `${singular}s`}`;
+}
+
 export default function VaultPage() {
   const { address, isConnected, chainId } = useAccount();
   const { connect, isPending } = useConnect();
@@ -25,9 +30,12 @@ export default function VaultPage() {
 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [balance, setBalance] = useState<string>("—");
-  const [stats, setStats] = useState<string>("—");
+  const [walletMissing, setWalletMissing] = useState(false);
+  const [balance, setBalance] = useState<string>("n/a");
+  const [stats, setStats] = useState<string>("Loading vault stats over the mixnet…");
   const [invoices, setInvoices] = useState<InvoiceView[]>([]);
+  const [readsLoading, setReadsLoading] = useState(true);
+  const [txHashes, setTxHashes] = useState<Hash[]>([]);
   const [payer, setPayer] = useState("");
   const [amount, setAmount] = useState("25");
   const [memo, setMemo] = useState("ISP bandwidth invoice");
@@ -36,7 +44,11 @@ export default function VaultPage() {
   const deployed = isDeployed();
 
   const refresh = useCallback(async () => {
-    if (!deployed) return;
+    if (!deployed) {
+      setReadsLoading(false);
+      return;
+    }
+    setReadsLoading(true);
     try {
       const vaultStats = await mixnetPublicClient.readContract({
         address: DEPLOYMENT.nullTraceVault,
@@ -44,7 +56,7 @@ export default function VaultPage() {
         functionName: "vaultStats",
       });
       setStats(
-        `${vaultStats.invoiceCount} invoices · ${vaultStats.openCount} open · ${vaultStats.paidCount} paid · ${vaultStats.releasedCount} released`,
+        `${countLabel(vaultStats.invoiceCount, "invoice")} · ${countLabel(vaultStats.openCount, "open invoice")} · ${countLabel(vaultStats.paidCount, "paid invoice")} · ${countLabel(vaultStats.releasedCount, "released invoice")}`,
       );
 
       if (address) {
@@ -82,6 +94,7 @@ export default function VaultPage() {
         }
         setInvoices(loaded.reverse());
       } else {
+        setBalance("n/a");
         const count = await mixnetPublicClient.readContract({
           address: DEPLOYMENT.nullTraceVault,
           abi: vaultAbi,
@@ -110,6 +123,8 @@ export default function VaultPage() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setReadsLoading(false);
     }
   }, [address, deployed]);
 
@@ -119,9 +134,20 @@ export default function VaultPage() {
 
   const short = useMemo(() => (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "read-only demo"), [address]);
 
+  function connectWallet() {
+    setError(null);
+    if (!hasInjectedWallet()) {
+      setWalletMissing(true);
+      return;
+    }
+    setWalletMissing(false);
+    connect({ connector: injected() });
+  }
+
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label);
     setError(null);
+    setTxHashes([]);
     try {
       await fn();
       await refresh();
@@ -132,6 +158,12 @@ export default function VaultPage() {
     }
   }
 
+  async function writeTx(opts: { account: Address; to: Address; data: `0x${string}`; value?: bigint }) {
+    const hash = await sendMixnetContractTx(opts);
+    setTxHashes((current) => [...current, hash]);
+    return hash;
+  }
+
   return (
     <div className="space-y-6">
       <section className="panel p-5">
@@ -139,8 +171,8 @@ export default function VaultPage() {
           <div>
             <h1 className="text-2xl font-semibold">Private Invoice Vault</h1>
             <p className="mt-2 max-w-2xl text-sm text-mist">
-              Every RPC read and signed broadcast is routed through the custom Nym mix-fetch viem transport. Testnet
-              only. {isConnected ? `Wallet ${short} on chain ${chainId ?? "?"}.` : "No wallet connected — showing the read-only demo view."}
+              Every RPC read goes through the custom Nym mix-fetch viem transport. Testnet only.{" "}
+              {isConnected ? `Wallet ${short} on chain ${chainId ?? "?"}.` : "No wallet connected. Showing the read-only demo view."}
             </p>
           </div>
           <div className="flex gap-2">
@@ -149,12 +181,21 @@ export default function VaultPage() {
                 Disconnect
               </button>
             ) : (
-              <button className="btn-mix" disabled={isPending} onClick={() => connect({ connector: injected() })}>
+              <button className="btn-mix" disabled={isPending} onClick={connectWallet}>
                 Connect MetaMask
               </button>
             )}
           </div>
         </div>
+        {walletMissing ? (
+          <div className="mt-4 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">
+            No injected wallet found. Install MetaMask from{" "}
+            <a className="underline" href="https://metamask.io/download/" target="_blank" rel="noreferrer">
+              https://metamask.io/download/
+            </a>{" "}
+            and reload this page.
+          </div>
+        ) : null}
         {!deployed ? (
           <div className="mt-4 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">
             Contracts are not deployed yet. Run <span className="font-mono">contracts/scripts/deploy-bsc-testnet.sh</span>{" "}
@@ -168,12 +209,30 @@ export default function VaultPage() {
         ) : null}
         {error ? <div className="mt-4 rounded-lg border border-leak/40 bg-leak/10 px-3 py-2 text-sm text-leak">{error}</div> : null}
         {busy ? <div className="mt-4 font-mono text-xs text-cyan">{busy}…</div> : null}
+        {txHashes.length > 0 ? (
+          <div className="mt-4 space-y-1 text-sm">
+            {txHashes.map((hash) => (
+              <div key={hash}>
+                Transaction{" "}
+                <a
+                  className="font-mono text-cyan underline"
+                  href={`https://testnet.bscscan.com/tx/${hash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {hash}
+                </a>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="panel p-4">
           <div className="font-mono text-[11px] uppercase text-mist">tUSDT balance</div>
           <div className="mt-2 text-xl">{balance}</div>
+          {!isConnected ? <p className="mt-2 text-xs text-mist">A connected wallet is needed for writes.</p> : null}
           <button
             className="btn-mix mt-4"
             disabled={!isConnected || !deployed || !!busy}
@@ -181,21 +240,18 @@ export default function VaultPage() {
               void run("Faucet drip", async () => {
                 if (!address) return;
                 const data = encodeFunctionData({ abi: mockUsdtAbi, functionName: "faucet" });
-                await sendMixnetContractTx({ account: address, to: DEPLOYMENT.mockUsdt, data });
+                await writeTx({ account: address, to: DEPLOYMENT.mockUsdt, data });
               })
             }
           >
             One-click 500 tUSDT faucet
           </button>
         </div>
-        <div className="panel p-4 lg:col-span-2">
+        <div className="panel space-y-3 p-4 lg:col-span-2">
           <div className="font-mono text-[11px] uppercase text-mist">Vault stats</div>
           <div className="mt-2 text-sm">{stats}</div>
-          <div className="mt-3 font-mono text-[11px] text-mist">
-            tUSDT {DEPLOYMENT.mockUsdt}
-            <br />
-            Vault {DEPLOYMENT.nullTraceVault}
-          </div>
+          <AddressLine label="tUSDT" address={DEPLOYMENT.mockUsdt} />
+          <AddressLine label="Vault" address={DEPLOYMENT.nullTraceVault} />
         </div>
       </section>
 
@@ -211,7 +267,7 @@ export default function VaultPage() {
             <input className="input mt-1" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </label>
           <label className="text-xs text-mist sm:col-span-2">
-            Memo / hash
+            Memo
             <input className="input mt-1" value={memo} onChange={(e) => setMemo(e.target.value)} />
           </label>
         </div>
@@ -232,7 +288,7 @@ export default function VaultPage() {
                 functionName: "createInvoice",
                 args: [payer as Address, token, value, memo],
               });
-              await sendMixnetContractTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
+              await writeTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
             })
           }
         >
@@ -243,8 +299,10 @@ export default function VaultPage() {
       <section className="panel overflow-hidden">
         <div className="border-b border-line px-4 py-3 text-sm font-semibold">Invoices</div>
         <div className="divide-y divide-line">
-          {invoices.length === 0 ? (
-            <div className="px-4 py-6 text-sm text-mist">No invoices loaded yet.</div>
+          {readsLoading ? (
+            <div className="px-4 py-6 text-sm text-mist">Loading invoices over the mixnet. The first read can take several seconds.</div>
+          ) : invoices.length === 0 ? (
+            <div className="px-4 py-6 text-sm text-mist">No invoices found.</div>
           ) : (
             invoices.map((inv) => (
               <div key={inv.id.toString()} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -271,14 +329,14 @@ export default function VaultPage() {
                             functionName: "approve",
                             args: [DEPLOYMENT.nullTraceVault, inv.amount],
                           });
-                          await sendMixnetContractTx({ account: address, to: DEPLOYMENT.mockUsdt, data: approve });
+                          await writeTx({ account: address, to: DEPLOYMENT.mockUsdt, data: approve });
                         }
                         const data = encodeFunctionData({
                           abi: vaultAbi,
                           functionName: "payInvoice",
                           args: [inv.id],
                         });
-                        await sendMixnetContractTx({
+                        await writeTx({
                           account: address,
                           to: DEPLOYMENT.nullTraceVault,
                           data,
@@ -300,7 +358,7 @@ export default function VaultPage() {
                           functionName: "releaseInvoice",
                           args: [inv.id],
                         });
-                        await sendMixnetContractTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
+                        await writeTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
                       })
                     }
                   >
@@ -317,7 +375,7 @@ export default function VaultPage() {
                           functionName: "cancelInvoice",
                           args: [inv.id],
                         });
-                        await sendMixnetContractTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
+                        await writeTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
                       })
                     }
                   >

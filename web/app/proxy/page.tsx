@@ -15,7 +15,8 @@ export default function ProxyGuidePage() {
 npm install
 npm run start -w proxy
 
-# or after building the workspace package
+# or build the workspace package, then run the binary
+npm run build -w proxy
 npx nulltrace-proxy --port 8545 --rpc https://bsc-testnet-rpc.publicnode.com
 
 # live self-test: direct IP vs Nym exit IP + 3 BSC Testnet calls
@@ -25,22 +26,30 @@ npm run self-test -w proxy`}</pre>
       <section className="panel p-5">
         <h2 className="text-sm font-semibold">Point MetaMask at the mixnet</h2>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-mist">
-          <li>Open MetaMask → Settings → Networks → BNB Smart Chain Testnet.</li>
+          <li>Open MetaMask, then Settings, Networks, BNB Smart Chain Testnet.</li>
           <li>
-            Set the Custom RPC URL to <span className="font-mono text-cyan">http://127.0.0.1:8545</span>.
+            Set the Custom RPC URL to <code className="font-mono text-cyan">http://127.0.0.1:8545</code>.
           </li>
-          <li>Keep chainId 97 / symbol tBNB. NullTrace refuses mainnet 56.</li>
-          <li>Every JSON-RPC POST is forwarded with fail-closed mixnet routing; stdout logs method, latency, and tunnel state.</li>
+          <li>Keep chainId 97 and symbol tBNB. NullTrace refuses mainnet 56.</li>
+          <li>Every JSON-RPC POST is forwarded with fail-closed mixnet routing. stdout logs method, latency, and tunnel state.</li>
         </ol>
       </section>
 
       <section className="panel p-5">
         <h2 className="text-sm font-semibold">What the proxy guarantees</h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-mist">
-          <li>Initializes `@nymproject/mix-fetch@3.1.2` once per process.</li>
-          <li>Listens on `127.0.0.1` only.</li>
+          <li>
+            Initializes <code className="font-mono text-cyan">@nymproject/mix-fetch@3.1.2</code> once per process.
+          </li>
+          <li>
+            Listens on <code className="font-mono text-cyan">127.0.0.1</code> only.
+          </li>
           <li>Never falls back to a direct clearnet RPC if the tunnel fails.</li>
-          <li>`--self-test` checks that the mixnet exit IP differs from the direct IP and runs `eth_chainId`, `eth_blockNumber`, and `eth_gasPrice`.</li>
+          <li>
+            <code className="font-mono text-cyan">--self-test</code> checks that the mixnet exit IP differs from the direct IP and runs{" "}
+            <code className="font-mono text-cyan">eth_chainId</code>, <code className="font-mono text-cyan">eth_blockNumber</code>, and{" "}
+            <code className="font-mono text-cyan">eth_gasPrice</code>.
+          </li>
         </ul>
       </section>
     </div>

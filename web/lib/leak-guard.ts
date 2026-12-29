@@ -45,6 +45,7 @@ export function installLeakGuard() {
         method: guessMethod(init, input),
         host: hostOf(url),
         transport: "BLOCKED LEAK",
+        exitIp: null,
         latencyMs: Math.round(performance.now() - started),
         detail: "fail-closed guard blocked direct BSC RPC",
       });
@@ -56,7 +57,8 @@ export function installLeakGuard() {
       recordFlow({
         method: (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(),
         host: hostOf(url),
-        transport: "BOOTSTRAP EXCEPTION",
+        transport: hostname(url) === "api.ipify.org" ? "DIRECT CLEARNET" : "BOOTSTRAP EXCEPTION",
+        exitIp: null,
         latencyMs: Math.round(performance.now() - started),
       });
     }
@@ -71,6 +73,7 @@ export function installLeakGuard() {
         method,
         host: hostOf(href),
         transport: "BLOCKED LEAK",
+        exitIp: null,
         latencyMs: 0,
         detail: "fail-closed XHR guard",
       });
@@ -78,6 +81,22 @@ export function installLeakGuard() {
     }
     return xhrOpen.apply(this, [method, url, ...(rest as [boolean?, string?, string?])] as never);
   };
+
+  const OriginalWebSocket = window.WebSocket;
+  class GuardedWebSocket extends OriginalWebSocket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols);
+      recordFlow({
+        method: "WebSocket",
+        host: hostOf(String(url)),
+        transport: "BOOTSTRAP EXCEPTION",
+        exitIp: null,
+        latencyMs: 0,
+        detail: "websocket observed by the leak guard",
+      });
+    }
+  }
+  window.WebSocket = GuardedWebSocket;
 }
 
 function guessMethod(init: RequestInit | undefined, input: RequestInfo | URL) {

@@ -30,12 +30,17 @@ export function getKnownExitIp() {
   return exitIp;
 }
 
+export function formatUtcTimestamp(iso: string) {
+  return `${iso.slice(11, 19)} UTC`;
+}
+
 export function recordFlow(partial: Omit<FlowEvent, "id" | "timestamp" | "exitIp"> & { exitIp?: string | null }) {
+  const defaultExit = partial.transport === "NYM MIXNET" ? exitIp : null;
   const event: FlowEvent = {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     timestamp: new Date().toISOString(),
-    exitIp: partial.exitIp === undefined ? exitIp : partial.exitIp,
     ...partial,
+    exitIp: partial.exitIp !== undefined ? partial.exitIp : defaultExit,
   };
   events.unshift(event);
   if (events.length > 250) events.pop();

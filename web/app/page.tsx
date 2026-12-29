@@ -6,11 +6,11 @@ export default function HomePage() {
     <div className="space-y-6">
       <section className="panel overflow-hidden p-5 sm:p-8">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan">Nym Network Privacy Track</p>
-        <h1 className="mt-3 max-w-3xl text-3xl font-semibold leading-tight sm:text-5xl">Zero IP Trace on BNB Chain</h1>
+        <h1 className="mt-3 max-w-3xl text-3xl font-semibold leading-tight sm:text-5xl">RPC providers never see your IP</h1>
         <p className="mt-4 max-w-2xl text-base text-mist sm:text-lg">
-          NullTrace routes every BSC Testnet JSON-RPC read and broadcast through the Nym mixnet, then fail-closes any
-          direct clearnet bypass. Judges can watch the tunnel, inspect packets, and settle private invoices without
-          exposing a source IP to the RPC provider.
+          NullTrace sends BSC Testnet JSON-RPC reads and dApp broadcasts through the Nym mixnet, then fail-closes any
+          direct clearnet RPC. RPC traffic never leaves the browser via clearnet. Nym bootstrap still reveals the client
+          IP to the entry gateway.
         </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           <Stat label="Transport" value="Nym mix-fetch 3.1.2" />

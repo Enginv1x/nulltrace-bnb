@@ -17,7 +17,7 @@ const mono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NullTrace: Zero IP Trace on BNB Chain",
+  title: "NullTrace: RPC providers never see your IP",
   description: "Nym Mixnet RPC Guard and Private Invoice Vault for BSC Testnet.",
   icons: { icon: "/icon.svg" },
 };

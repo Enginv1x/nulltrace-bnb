@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { getKnownExitIp, setKnownExitIp } from "@/lib/flow-log";
-import { IP_ECHO_URL } from "@/lib/constants";
-import { ensureTunnel, getTunnelState, mixFetch, type TunnelState } from "@/lib/tunnel";
+import { mixnetIpLookup } from "@/lib/mix-rpc";
+import { ensureTunnel, getTunnelState, type TunnelState } from "@/lib/tunnel";
 
 export function TunnelPill() {
   const [state, setState] = useState<TunnelState>({ state: "connecting" });
@@ -19,11 +19,10 @@ export function TunnelPill() {
         if (!cancelled) setState(tunnel);
         for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
-            const res = await mixFetch(IP_ECHO_URL);
-            const json = (await res.json()) as { ip: string };
+            const ip = await mixnetIpLookup();
             if (!cancelled) {
-              setKnownExitIp(json.ip);
-              setExitIp(json.ip);
+              setKnownExitIp(ip);
+              setExitIp(ip);
             }
             break;
           } catch {

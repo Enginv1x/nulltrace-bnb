@@ -9,6 +9,7 @@ import {
 } from "viem";
 import { bscTestnet } from "viem/chains";
 import { PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
+import { recordFlow } from "./flow-log";
 import { mixnetFetch } from "./mix-rpc";
 
 export const mixnetPublicClient = createPublicClient({
@@ -19,11 +20,15 @@ export const mixnetPublicClient = createPublicClient({
   }),
 });
 
+export function hasInjectedWallet(): boolean {
+  return typeof window !== "undefined" && Boolean(window.ethereum);
+}
+
 export function getInjectedWalletClient(): WalletClient | null {
-  if (typeof window === "undefined" || !window.ethereum) return null;
+  if (!hasInjectedWallet()) return null;
   return createWalletClient({
     chain: bscTestnet,
-    transport: custom(window.ethereum),
+    transport: custom(window.ethereum!),
   });
 }
 
@@ -54,6 +59,30 @@ export async function ensureBscTestnet(): Promise<void> {
       });
     }
   }
+}
+
+function errorCode(err: unknown): number | undefined {
+  let current: unknown = err;
+  for (let i = 0; i < 5 && current && typeof current === "object"; i += 1) {
+    if ("code" in current && typeof (current as { code: unknown }).code === "number") {
+      return (current as { code: number }).code;
+    }
+    current = "cause" in current ? (current as { cause: unknown }).cause : undefined;
+  }
+  return undefined;
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof Error) {
+    const cause = "cause" in err && err.cause instanceof Error ? ` ${err.cause.message}` : "";
+    return `${err.message}${cause}`;
+  }
+  return String(err);
+}
+
+function isUserRejected(err: unknown): boolean {
+  const code = errorCode(err);
+  return code === 4001 || /user rejected|rejected the request|denied transaction/i.test(errorText(err));
 }
 
 export async function sendMixnetContractTx(opts: {
@@ -89,10 +118,41 @@ export async function sendMixnetContractTx(opts: {
     });
     return await mixnetPublicClient.sendRawTransaction({ serializedTransaction: signed });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new Error(
-      `Wallet could not sign offline (${message}). Point MetaMask Custom RPC to http://127.0.0.1:8545 so broadcasts stay on the Nym mixnet, then retry.`,
-    );
+    if (isUserRejected(err)) {
+      throw new Error("Wallet rejected the signature request.");
+    }
+
+    // MetaMask does not expose eth_signTransaction to dApps. Fall back to
+    // eth_sendTransaction so a normal install can still write. The wallet then
+    // broadcasts through its own RPC. Point MetaMask at the local NullTrace
+    // proxy if that broadcast must stay on Nym.
+    const started = performance.now();
+    try {
+      const hash = await wallet.sendTransaction({
+        account: opts.account,
+        chain: bscTestnet,
+        to: opts.to,
+        data: opts.data,
+        value: opts.value ?? 0n,
+        gas,
+        maxFeePerGas: fees.maxFeePerGas,
+        maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+      });
+      recordFlow({
+        method: "eth_sendTransaction",
+        host: "injected-wallet",
+        transport: "DIRECT CLEARNET",
+        exitIp: null,
+        latencyMs: Math.round(performance.now() - started),
+        detail: "wallet broadcast via MetaMask RPC; use the local proxy to keep this hop on Nym",
+      });
+      return hash;
+    } catch (sendErr) {
+      if (isUserRejected(sendErr)) {
+        throw new Error("Wallet rejected the transaction.");
+      }
+      throw new Error(errorText(sendErr));
+    }
   }
 }
 
