@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100%;
+  background: #07090d;
+  color: #e8f1f8;
+}
+
+body {
+  background-image:
+    radial-gradient(1200px 500px at 10% -10%, rgba(77, 226, 255, 0.08), transparent 55%),
+    radial-gradient(900px 420px at 90% 0%, rgba(61, 255, 176, 0.07), transparent 50%),
+    linear-gradient(180deg, #07090d 0%, #090d12 100%);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #243140 transparent;
+}
+
+.grid-fade {
+  background-image:
+    linear-gradient(rgba(77, 226, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(77, 226, 255, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.panel {
+  @apply rounded-2xl border border-line bg-panel/90 shadow-glow;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-mix {
+  @apply btn bg-mix text-obsidian hover:brightness-110;
+}
+
+.btn-ghost {
+  @apply btn border border-line bg-transparent text-frost hover:border-cyan/50 hover:text-cyan;
+}
+
+.btn-leak {
+  @apply btn border border-leak/40 bg-leak/10 text-leak hover:bg-leak/20;
+}
+
+.input {
+  @apply w-full rounded-lg border border-line bg-obsidian px-3 py-2 font-mono text-sm text-frost outline-none ring-mix/40 placeholder:text-mist/60 focus:ring-2;
+}
+
+.badge {
+  @apply inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide;
+}

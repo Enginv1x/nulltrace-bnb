@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#07090d"/>
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="#0d131a" stroke="#3dffb0" stroke-width="2"/>
+  <text x="32" y="40" text-anchor="middle" font-family="ui-monospace, monospace" font-size="22" fill="#3dffb0">NT</text>
+</svg>

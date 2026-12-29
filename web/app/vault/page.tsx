@@ -1,0 +1,334 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { encodeFunctionData, formatUnits, parseUnits, zeroAddress, type Address } from "viem";
+import { useAccount, useConnect, useDisconnect } from "wagmi";
+import { injected } from "wagmi";
+import { STATUS_LABEL, mockUsdtAbi, vaultAbi } from "@/lib/abis";
+import { DEPLOYMENT, isDeployed } from "@/lib/deployment";
+import { mixnetPublicClient, sendMixnetContractTx } from "@/lib/wallet-write";
+
+type InvoiceView = {
+  id: bigint;
+  merchant: Address;
+  payer: Address;
+  token: Address;
+  amount: bigint;
+  memoHash: string;
+  status: number;
+};
+
+export default function VaultPage() {
+  const { address, isConnected, chainId } = useAccount();
+  const { connect, isPending } = useConnect();
+  const { disconnect } = useDisconnect();
+
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [balance, setBalance] = useState<string>("—");
+  const [stats, setStats] = useState<string>("—");
+  const [invoices, setInvoices] = useState<InvoiceView[]>([]);
+  const [payer, setPayer] = useState("");
+  const [amount, setAmount] = useState("25");
+  const [memo, setMemo] = useState("ISP bandwidth invoice");
+  const [native, setNative] = useState(false);
+
+  const deployed = isDeployed();
+
+  const refresh = useCallback(async () => {
+    if (!deployed) return;
+    try {
+      const vaultStats = await mixnetPublicClient.readContract({
+        address: DEPLOYMENT.nullTraceVault,
+        abi: vaultAbi,
+        functionName: "vaultStats",
+      });
+      setStats(
+        `${vaultStats.invoiceCount} invoices · ${vaultStats.openCount} open · ${vaultStats.paidCount} paid · ${vaultStats.releasedCount} released`,
+      );
+
+      if (address) {
+        const bal = await mixnetPublicClient.readContract({
+          address: DEPLOYMENT.mockUsdt,
+          abi: mockUsdtAbi,
+          functionName: "balanceOf",
+          args: [address],
+        });
+        setBalance(`${formatUnits(bal, 6)} tUSDT`);
+
+        const ids = await mixnetPublicClient.readContract({
+          address: DEPLOYMENT.nullTraceVault,
+          abi: vaultAbi,
+          functionName: "getUserInvoices",
+          args: [address],
+        });
+        const loaded: InvoiceView[] = [];
+        for (const id of ids) {
+          const inv = await mixnetPublicClient.readContract({
+            address: DEPLOYMENT.nullTraceVault,
+            abi: vaultAbi,
+            functionName: "getInvoice",
+            args: [id],
+          });
+          loaded.push({
+            id: inv.id,
+            merchant: inv.merchant,
+            payer: inv.payer,
+            token: inv.token,
+            amount: inv.amount,
+            memoHash: inv.memoHash,
+            status: inv.status,
+          });
+        }
+        setInvoices(loaded.reverse());
+      } else {
+        const count = await mixnetPublicClient.readContract({
+          address: DEPLOYMENT.nullTraceVault,
+          abi: vaultAbi,
+          functionName: "invoiceCount",
+        });
+        const loaded: InvoiceView[] = [];
+        const start = count > 8n ? count - 7n : 1n;
+        for (let id = start; id <= count; id++) {
+          const inv = await mixnetPublicClient.readContract({
+            address: DEPLOYMENT.nullTraceVault,
+            abi: vaultAbi,
+            functionName: "getInvoice",
+            args: [id],
+          });
+          loaded.push({
+            id: inv.id,
+            merchant: inv.merchant,
+            payer: inv.payer,
+            token: inv.token,
+            amount: inv.amount,
+            memoHash: inv.memoHash,
+            status: inv.status,
+          });
+        }
+        setInvoices(loaded.reverse());
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [address, deployed]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const short = useMemo(() => (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "read-only demo"), [address]);
+
+  async function run(label: string, fn: () => Promise<void>) {
+    setBusy(label);
+    setError(null);
+    try {
+      await fn();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <section className="panel p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold">Private Invoice Vault</h1>
+            <p className="mt-2 max-w-2xl text-sm text-mist">
+              Every RPC read and signed broadcast is routed through the custom Nym mix-fetch viem transport. Testnet
+              only. {isConnected ? `Wallet ${short} on chain ${chainId ?? "?"}.` : "No wallet connected — showing the read-only demo view."}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {isConnected ? (
+              <button className="btn-ghost" onClick={() => disconnect()}>
+                Disconnect
+              </button>
+            ) : (
+              <button className="btn-mix" disabled={isPending} onClick={() => connect({ connector: injected() })}>
+                Connect MetaMask
+              </button>
+            )}
+          </div>
+        </div>
+        {!deployed ? (
+          <div className="mt-4 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">
+            Contracts are not deployed yet. Run <span className="font-mono">contracts/scripts/deploy-bsc-testnet.sh</span>{" "}
+            to write addresses into <span className="font-mono">web/config/deployment.json</span>. Mixnet RPC reads still work.
+          </div>
+        ) : null}
+        {chainId && chainId !== 97 ? (
+          <div className="mt-4 rounded-lg border border-leak/40 bg-leak/10 px-3 py-2 text-sm text-leak">
+            Wallet chainId is {chainId}. NullTrace aborts mainnet and any non-testnet network.
+          </div>
+        ) : null}
+        {error ? <div className="mt-4 rounded-lg border border-leak/40 bg-leak/10 px-3 py-2 text-sm text-leak">{error}</div> : null}
+        {busy ? <div className="mt-4 font-mono text-xs text-cyan">{busy}…</div> : null}
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-3">
+        <div className="panel p-4">
+          <div className="font-mono text-[11px] uppercase text-mist">tUSDT balance</div>
+          <div className="mt-2 text-xl">{balance}</div>
+          <button
+            className="btn-mix mt-4"
+            disabled={!isConnected || !deployed || !!busy}
+            onClick={() =>
+              void run("Faucet drip", async () => {
+                if (!address) return;
+                const data = encodeFunctionData({ abi: mockUsdtAbi, functionName: "faucet" });
+                await sendMixnetContractTx({ account: address, to: DEPLOYMENT.mockUsdt, data });
+              })
+            }
+          >
+            One-click 500 tUSDT faucet
+          </button>
+        </div>
+        <div className="panel p-4 lg:col-span-2">
+          <div className="font-mono text-[11px] uppercase text-mist">Vault stats</div>
+          <div className="mt-2 text-sm">{stats}</div>
+          <div className="mt-3 font-mono text-[11px] text-mist">
+            tUSDT {DEPLOYMENT.mockUsdt}
+            <br />
+            Vault {DEPLOYMENT.nullTraceVault}
+          </div>
+        </div>
+      </section>
+
+      <section className="panel p-5">
+        <h2 className="text-sm font-semibold">Create invoice</h2>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="text-xs text-mist">
+            Payer address
+            <input className="input mt-1" value={payer} onChange={(e) => setPayer(e.target.value)} placeholder="0x…" />
+          </label>
+          <label className="text-xs text-mist">
+            Amount {native ? "tBNB" : "tUSDT"}
+            <input className="input mt-1" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </label>
+          <label className="text-xs text-mist sm:col-span-2">
+            Memo / hash
+            <input className="input mt-1" value={memo} onChange={(e) => setMemo(e.target.value)} />
+          </label>
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-sm text-mist">
+          <input type="checkbox" checked={native} onChange={(e) => setNative(e.target.checked)} />
+          Native tBNB invoice
+        </label>
+        <button
+          className="btn-mix mt-4"
+          disabled={!isConnected || !deployed || !!busy}
+          onClick={() =>
+            void run("Create invoice", async () => {
+              if (!address) return;
+              const token = native ? zeroAddress : DEPLOYMENT.mockUsdt;
+              const value = native ? parseUnits(amount, 18) : parseUnits(amount, 6);
+              const data = encodeFunctionData({
+                abi: vaultAbi,
+                functionName: "createInvoice",
+                args: [payer as Address, token, value, memo],
+              });
+              await sendMixnetContractTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
+            })
+          }
+        >
+          Create invoice
+        </button>
+      </section>
+
+      <section className="panel overflow-hidden">
+        <div className="border-b border-line px-4 py-3 text-sm font-semibold">Invoices</div>
+        <div className="divide-y divide-line">
+          {invoices.length === 0 ? (
+            <div className="px-4 py-6 text-sm text-mist">No invoices loaded yet.</div>
+          ) : (
+            invoices.map((inv) => (
+              <div key={inv.id.toString()} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="font-mono text-sm">
+                    #{inv.id.toString()} · {STATUS_LABEL[inv.status] ?? inv.status}
+                  </div>
+                  <div className="mt-1 text-sm text-mist">{inv.memoHash}</div>
+                  <div className="mt-1 font-mono text-[11px] text-mist">
+                    {inv.token === zeroAddress ? `${formatUnits(inv.amount, 18)} tBNB` : `${formatUnits(inv.amount, 6)} tUSDT`} · payer{" "}
+                    {inv.payer.slice(0, 8)}…
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className="btn-ghost"
+                    disabled={!isConnected || !!busy || inv.status !== 1}
+                    onClick={() =>
+                      void run("Pay invoice", async () => {
+                        if (!address) return;
+                        if (inv.token !== zeroAddress) {
+                          const approve = encodeFunctionData({
+                            abi: mockUsdtAbi,
+                            functionName: "approve",
+                            args: [DEPLOYMENT.nullTraceVault, inv.amount],
+                          });
+                          await sendMixnetContractTx({ account: address, to: DEPLOYMENT.mockUsdt, data: approve });
+                        }
+                        const data = encodeFunctionData({
+                          abi: vaultAbi,
+                          functionName: "payInvoice",
+                          args: [inv.id],
+                        });
+                        await sendMixnetContractTx({
+                          account: address,
+                          to: DEPLOYMENT.nullTraceVault,
+                          data,
+                          value: inv.token === zeroAddress ? inv.amount : 0n,
+                        });
+                      })
+                    }
+                  >
+                    Pay
+                  </button>
+                  <button
+                    className="btn-ghost"
+                    disabled={!isConnected || !!busy || inv.status !== 2}
+                    onClick={() =>
+                      void run("Release invoice", async () => {
+                        if (!address) return;
+                        const data = encodeFunctionData({
+                          abi: vaultAbi,
+                          functionName: "releaseInvoice",
+                          args: [inv.id],
+                        });
+                        await sendMixnetContractTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
+                      })
+                    }
+                  >
+                    Release
+                  </button>
+                  <button
+                    className="btn-ghost"
+                    disabled={!isConnected || !!busy || (inv.status !== 1 && inv.status !== 2)}
+                    onClick={() =>
+                      void run("Cancel invoice", async () => {
+                        if (!address) return;
+                        const data = encodeFunctionData({
+                          abi: vaultAbi,
+                          functionName: "cancelInvoice",
+                          args: [inv.id],
+                        });
+                        await sendMixnetContractTx({ account: address, to: DEPLOYMENT.nullTraceVault, data });
+                      })
+                    }
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
