@@ -3,9 +3,10 @@ import type { FlowEvent } from "./flow-log";
 export type SessionStats = {
   flowsCovered: number;
   directLeaks: number;
+  coldStartMs: number | null;
   p50Ms: number | null;
   p95Ms: number | null;
-  sampleCount: number;
+  warmSampleCount: number;
 };
 
 function percentile(values: number[], p: number) {
@@ -15,16 +16,20 @@ function percentile(values: number[], p: number) {
 }
 
 export function sessionStats(flows: FlowEvent[]): SessionStats {
-  const rpc = flows.filter((flow) => flow.transport === "NYM MIXNET" && flow.method.startsWith("eth_"));
+  const rpc = flows
+    .filter((flow) => flow.transport === "NYM MIXNET" && flow.method.startsWith("eth_"))
+    .slice()
+    .reverse();
   const methods = new Set(rpc.map((flow) => flow.method));
   const leaks = flows.filter((flow) => flow.transport === "DIRECT CLEARNET" && flow.host.includes("bsc")).length;
-  const samples = rpc.map((flow) => flow.latencyMs);
+  const warm = rpc.slice(1).map((flow) => flow.latencyMs);
   return {
     flowsCovered: methods.size,
     directLeaks: leaks,
-    p50Ms: samples.length >= 3 ? percentile(samples, 50) : null,
-    p95Ms: samples.length >= 3 ? percentile(samples, 95) : null,
-    sampleCount: samples.length,
+    coldStartMs: rpc[0]?.latencyMs ?? null,
+    p50Ms: warm.length >= 3 ? percentile(warm, 50) : null,
+    p95Ms: warm.length >= 3 ? percentile(warm, 95) : null,
+    warmSampleCount: warm.length,
   };
 }
 

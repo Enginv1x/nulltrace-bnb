@@ -1,22 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import landDots from "@/lib/land-dots.json";
+import { createMapProjection, inCrop, projectPoint } from "@/lib/map-projection";
 
 type Point = { lat: number; lon: number; label: string };
 
-const LON_MIN = -170;
-const LON_MAX = 190;
-const LAT_MAX = 70;
-const LAT_MIN = -40;
-const LAND = (landDots as Array<[number, number]>).filter(([, lat]) => lat <= LAT_MAX && lat >= LAT_MIN);
-
-function project(lon: number, lat: number, width: number, height: number) {
-  return {
-    x: ((lon - LON_MIN) / (LON_MAX - LON_MIN)) * width,
-    y: ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * height,
-  };
-}
+const LAND = (landDots as Array<[number, number]>).filter(([, lat]) => inCrop(lat));
 
 function quad(a: { x: number; y: number }, c: { x: number; y: number }, b: { x: number; y: number }, t: number) {
   const x = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x;
@@ -38,7 +28,7 @@ export function WorldMap({
   connecting: boolean;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState({ width: 900, height: 560 });
+  const [size, setSize] = useState({ width: 900, height: 520 });
 
   useEffect(() => {
     const node = svgRef.current;
@@ -56,21 +46,26 @@ export function WorldMap({
   }, []);
 
   const { width, height } = size;
-  const start = origin ? project(origin.lon, origin.lat, width, height) : null;
-  const end = exit ? project(exit.lon, exit.lat, width, height) : null;
+  const projection = useMemo(() => createMapProjection(width, height), [width, height]);
+  const start = origin ? projectPoint(projection, origin.lon, origin.lat) : null;
+  const end = exit ? projectPoint(projection, exit.lon, exit.lat) : null;
   const control =
-    start && end ? { x: (start.x + end.x) / 2, y: Math.min(start.y, end.y) - Math.max(42, height * 0.1) } : null;
+    start && end ? { x: (start.x + end.x) / 2, y: Math.min(start.y, end.y) - Math.max(28, height * 0.08) } : null;
   const hops = start && end && control ? [0.3, 0.5, 0.7].map((t) => quad(start, control, end, t)) : [];
   const rpc = end
     ? {
-        x: clamp(end.x + Math.max(52, width * 0.06), 28, width - 78),
-        y: clamp(end.y + Math.max(20, height * 0.05), 28, height - 28),
+        x: clamp(end.x + 46, 24, width - 72),
+        y: clamp(end.y + 16, 24, height - 24),
       }
     : null;
-  const stepX = (1.8 / (LON_MAX - LON_MIN)) * width;
-  const stepY = (1.8 / (LAT_MAX - LAT_MIN)) * height;
-  const dotR = Math.max(1.35, Math.min(stepX, stepY) * 0.38);
-  const font = width < 480 ? 9 : Math.max(10, Math.min(13, width / 68));
+  const font = width < 480 ? 9 : Math.max(10, Math.min(12, width / 72));
+  const originDot = projectPoint(projection, 0, 0);
+  const stepDot = projectPoint(projection, 1.8, 0);
+  const spacing = originDot && stepDot ? Math.hypot(stepDot.x - originDot.x, stepDot.y - originDot.y) : 3;
+  const dotR = Math.max(0.8, spacing * 0.34);
+  const dots = LAND.map(([lon, lat]) => projectPoint(projection, lon, lat)).filter(
+    (point): point is { x: number; y: number } => point != null,
+  );
 
   return (
     <svg
@@ -80,10 +75,9 @@ export function WorldMap({
       role="img"
       aria-label="Route from the visitor location to the Nym exit gateway"
     >
-      {LAND.map(([lon, lat]) => {
-        const { x, y } = project(lon, lat, width, height);
-        return <circle key={`${lon}:${lat}`} cx={x} cy={y} r={dotR} fill="#4a535c" />;
-      })}
+      {dots.map((point, index) => (
+        <circle key={index} cx={point.x} cy={point.y} r={dotR} fill="#6b7580" />
+      ))}
       {start && end && control ? (
         <path
           d={`M ${start.x} ${start.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`}
@@ -98,10 +92,10 @@ export function WorldMap({
         const compact = width < 480;
         const label =
           index === 0
-            ? { x: hop.x - 8, y: hop.y - (compact ? 12 : 14), anchor: "end" as const }
+            ? { x: hop.x - 6, y: hop.y - (compact ? 11 : 14), anchor: "end" as const }
             : index === 1
-              ? { x: hop.x, y: hop.y - (compact ? 14 : 16), anchor: "middle" as const }
-              : { x: hop.x + (compact ? 4 : 10), y: hop.y + (compact ? 28 : 22), anchor: "start" as const };
+              ? { x: hop.x, y: hop.y - (compact ? 18 : 16), anchor: "middle" as const }
+              : { x: hop.x + (compact ? 2 : 8), y: hop.y + (compact ? 22 : 20), anchor: "start" as const };
         return (
           <g key={index}>
             <circle cx={hop.x} cy={hop.y} r="4.5" fill="#111315" stroke="#f2b544" strokeWidth="1.6" />
@@ -122,7 +116,7 @@ export function WorldMap({
           <circle cx={start.x} cy={start.y} r="5.5" fill="#e8e6e1" />
           <text
             x={clamp(start.x, 78, width - 78)}
-            y={clamp(start.y + 22, 18, height - 10)}
+            y={clamp(start.y + (width < 480 ? 16 : 20), 18, height - 10)}
             textAnchor="middle"
             fill="#e8e6e1"
             fontSize={font + 1}
@@ -135,8 +129,8 @@ export function WorldMap({
         <g>
           <circle cx={end.x} cy={end.y} r="5.5" fill="#5fb3a1" />
           <text
-            x={clamp(end.x + (width < 480 ? 18 : 14), 12, width - 130)}
-            y={clamp(end.y - (width < 480 ? 22 : 18), 16, height - 12)}
+            x={clamp(end.x + (width < 480 ? 8 : 12), 12, width - 128)}
+            y={clamp(end.y - (width < 480 ? 20 : 16), 16, height - 12)}
             textAnchor="start"
             fill="#5fb3a1"
             fontSize={font + 1}
@@ -148,7 +142,7 @@ export function WorldMap({
       {rpc ? (
         <g>
           <rect x={rpc.x - 8} y={rpc.y - 8} width="16" height="16" fill="#1a1d20" stroke="#5fb3a1" />
-          <text x={clamp(rpc.x + 14, 12, width - 64)} y={clamp(rpc.y + 4, 16, height - 8)} fill="#5fb3a1" fontSize={font + 1}>
+          <text x={clamp(rpc.x + 12, 12, width - 62)} y={clamp(rpc.y + 4, 16, height - 8)} fill="#5fb3a1" fontSize={font + 1}>
             BSC RPC
           </text>
         </g>

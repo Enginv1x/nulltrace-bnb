@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "start:proxy": "npm run start -w proxy",
-    "test": "npm test -w proxy",
+    "test": "npm test -w proxy && npm test -w web",
     "test:contracts": "cd contracts && forge test -vvv",
     "build": "npm run build -w web",
     "dev": "npm run dev -w web",

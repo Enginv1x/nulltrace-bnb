@@ -24,12 +24,10 @@ let warmupPromise: Promise<void> | undefined;
 
 async function warmSession() {
   const vaultCall = encodeFunctionData({ abi: vaultAbi, functionName: "vaultStats" });
-  await Promise.all([
-    mixnetJsonRpc("eth_chainId"),
-    mixnetJsonRpc("eth_blockNumber"),
-    mixnetJsonRpc("eth_getBalance", [DEPLOYMENT.nullTraceVault, "latest"]),
-    mixnetJsonRpc("eth_call", [{ to: DEPLOYMENT.nullTraceVault, data: vaultCall }, "latest"]),
-  ]);
+  await mixnetJsonRpc("eth_chainId");
+  await mixnetJsonRpc("eth_blockNumber");
+  await mixnetJsonRpc("eth_getBalance", [DEPLOYMENT.nullTraceVault, "latest"]);
+  await mixnetJsonRpc("eth_call", [{ to: DEPLOYMENT.nullTraceVault, data: vaultCall }, "latest"]);
   await mixnetJsonRpc("eth_blockNumber");
   await mixnetJsonRpc("eth_blockNumber");
 }
@@ -109,7 +107,7 @@ export default function ConsolePage() {
 
   return (
     <div className="flex flex-col gap-3 xl:h-[calc(100vh-5.75rem)]">
-      <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[280px_minmax(0,1fr)_332px] xl:items-stretch">
+      <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[280px_minmax(0,1fr)_minmax(0,332px)] xl:items-start">
         <div className="space-y-3">
           <aside className="panel">
             <div className="border-b border-line px-4 py-2 font-mono text-[11px] uppercase tracking-wide text-mist">Live status</div>
@@ -139,7 +137,7 @@ export default function ConsolePage() {
           </aside>
         </div>
 
-        <section className="panel flex min-h-0 flex-col">
+        <section className="panel flex flex-col">
           <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-line px-3 py-2 font-mono text-[11px] text-mist">
             <span>You</span>
             <span className="text-amber">Request route</span>
@@ -152,10 +150,10 @@ export default function ConsolePage() {
           </div>
         </section>
 
-        <aside className="panel flex max-h-[640px] min-h-0 flex-col xl:max-h-none">
-          <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
-            <div className="shrink-0 font-mono text-[11px] uppercase tracking-wide text-mist">Live request feed</div>
-            <div className="flex shrink-0 items-center gap-2">
+        <aside className="panel flex min-w-0 max-h-[640px] min-h-0 flex-col xl:max-h-none">
+          <div className="flex flex-col gap-2 border-b border-line px-3 py-2">
+            <div className="font-mono text-[11px] uppercase tracking-wide text-mist">Live request feed</div>
+            <div className="flex flex-wrap items-center gap-2">
               <button className="btn-ghost whitespace-nowrap px-2 py-1 text-xs" disabled={busy} onClick={() => void liveRead()}>
                 Live read
               </button>
@@ -209,18 +207,23 @@ export default function ConsolePage() {
         </section>
       ) : null}
 
-      <section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat label="Flows covered" value={String(stats.flowsCovered)} note="distinct mixnet RPC methods" />
         <Stat label="Direct leaks" value={String(stats.directLeaks)} note="browser-direct BSC RPC" />
         <Stat
+          label="Cold start"
+          value={stats.coldStartMs == null ? "collecting" : `${stats.coldStartMs} ms`}
+          note="first mixnet RPC"
+        />
+        <Stat
           label="p50 latency"
           value={stats.p50Ms == null ? "collecting" : `${stats.p50Ms} ms`}
-          note={`from ${stats.sampleCount} mixnet samples`}
+          note={`warm, from ${stats.warmSampleCount} mixnet samples`}
         />
         <Stat
           label="p95 latency"
           value={stats.p95Ms == null ? "collecting" : `${stats.p95Ms} ms`}
-          note={`from ${stats.sampleCount} mixnet samples`}
+          note={`warm, from ${stats.warmSampleCount} mixnet samples`}
         />
       </section>
     </div>

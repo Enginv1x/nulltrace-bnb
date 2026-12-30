@@ -10,7 +10,7 @@ const topology = JSON.parse(await readFile(path.join(ROOT, "node_modules/world-a
 const land = feature(topology, topology.objects.land);
 
 const dots = [];
-for (let lat = -56; lat <= 78; lat += 1.8) {
+for (let lat = -45; lat <= 75; lat += 1.8) {
   for (let lon = -168; lon <= 180; lon += 1.8) {
     if (geoContains(land, [lon, lat])) {
       dots.push([Number(lon.toFixed(1)), Number(lat.toFixed(1))]);
