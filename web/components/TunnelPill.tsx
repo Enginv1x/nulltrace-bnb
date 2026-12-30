@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useExitAttribution } from "@/hooks/useExitAttribution";
 import { getKnownExitIp, setKnownExitIp } from "@/lib/flow-log";
 import { mixnetIpLookup } from "@/lib/mix-rpc";
 import { ensureTunnel, getTunnelState, type TunnelState } from "@/lib/tunnel";
@@ -8,6 +9,7 @@ import { ensureTunnel, getTunnelState, type TunnelState } from "@/lib/tunnel";
 export function TunnelPill() {
   const [state, setState] = useState<TunnelState>({ state: "connecting" });
   const [exitIp, setExitIp] = useState<string | null>(getKnownExitIp());
+  const { attribution } = useExitAttribution(exitIp, null);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,6 +68,8 @@ export function TunnelPill() {
       <span className={`h-2 w-2 rounded-full ${ready ? "bg-mix" : failed ? "bg-leak" : "animate-pulse bg-amber"}`} />
       {ready ? "Protected via Nym IPR" : failed ? "Tunnel failed" : "Connecting"}
       {exitIp ? <span className="text-frost/80">exit {exitIp}</span> : null}
+      {attribution?.nym?.country ? <span className="text-frost/80">{attribution.nym.country}</span> : null}
+      {attribution?.nym?.exitIpr ? <span className="text-frost/80">IPR</span> : null}
     </div>
   );
 }
