@@ -19,11 +19,11 @@ export function LatencyChart({ flows }: { flows: FlowStat[] }) {
         const clearW = Math.max(2, (flow.clearnetWarmMedianMs / max) * 280);
         return (
           <g key={flow.name}>
-            <text x="0" y={y + 10} fill="#8aa0b5" fontSize="11" fontFamily="IBM Plex Mono, monospace">
+            <text x="0" y={y + 10} fill="#5c5852" fontSize="11" fontFamily="JetBrains Mono, monospace">
               {flow.name}
             </text>
-            <rect x="150" y={y} width={clearW} height="8" fill="#4de2ff" />
-            <rect x="150" y={y + 12} width={mixW} height="8" fill="#3dffb0" />
+            <rect x="150" y={y} width={clearW} height="8" fill="#141414" />
+            <rect x="150" y={y + 12} width={mixW} height="8" fill="#ff5a1f" />
           </g>
         );
       })}

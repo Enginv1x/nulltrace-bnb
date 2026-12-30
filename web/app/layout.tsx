@@ -1,24 +1,24 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Inter_Tight, JetBrains_Mono } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
-const sans = IBM_Plex_Sans({
+const sans = Inter_Tight({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
 });
 
-const mono = IBM_Plex_Mono({
+const mono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
   variable: "--font-mono",
 });
 
 export const metadata: Metadata = {
-  title: "NullTrace: RPC providers never see your IP",
-  description: "Nym Mixnet RPC Guard and Private Invoice Vault for BSC Testnet.",
+  title: "NullTrace: Your RPC provider knows where you live",
+  description: "Nym mixnet RPC guard and invoice vault for BSC Testnet.",
   icons: { icon: "/icon.svg" },
 };
 
