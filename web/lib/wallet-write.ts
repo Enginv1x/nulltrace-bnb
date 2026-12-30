@@ -11,6 +11,7 @@ import { bscTestnet } from "viem/chains";
 import { PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
 import { recordFlow } from "./flow-log";
 import { mixnetFetch } from "./mix-rpc";
+import { addProxyNetwork, detectWalletUsesProxy, probeLocalProxy } from "./proxy-rpc";
 
 export const mixnetPublicClient = createPublicClient({
   chain: bscTestnet,
@@ -45,18 +46,7 @@ export async function ensureBscTestnet(): Promise<void> {
         params: [{ chainId: "0x61" }],
       });
     } catch {
-      await window.ethereum.request({
-        method: "wallet_addEthereumChain",
-        params: [
-          {
-            chainId: "0x61",
-            chainName: "BNB Smart Chain Testnet",
-            nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
-            rpcUrls: [PRIMARY_RPC],
-            blockExplorerUrls: ["https://testnet.bscscan.com"],
-          },
-        ],
-      });
+      await addProxyNetwork();
     }
   }
 }
@@ -83,6 +73,62 @@ function errorText(err: unknown): string {
 function isUserRejected(err: unknown): boolean {
   const code = errorCode(err);
   return code === 4001 || /user rejected|rejected the request|denied transaction/i.test(errorText(err));
+}
+
+async function sendViaWalletRpc(opts: {
+  account: Address;
+  to: Address;
+  data: `0x${string}`;
+  value?: bigint;
+  gas: bigint;
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+}): Promise<Hash> {
+  const wallet = getInjectedWalletClient();
+  if (!wallet) throw new Error("Connect an injected wallet first");
+
+  const health = await probeLocalProxy();
+  if (health.reachable) {
+    try {
+      await addProxyNetwork();
+    } catch (err) {
+      if (isUserRejected(err)) throw new Error("Wallet rejected the NullTrace proxy network request.");
+    }
+  }
+
+  const usesProxy = await detectWalletUsesProxy();
+  if (!usesProxy) {
+    throw new Error(
+      "MetaMask cannot sign offline, and its RPC is not the local NullTrace proxy. Start the proxy, add the NullTrace proxy network, and retry.",
+    );
+  }
+
+  const started = performance.now();
+  try {
+    const hash = await wallet.sendTransaction({
+      account: opts.account,
+      chain: bscTestnet,
+      to: opts.to,
+      data: opts.data,
+      value: opts.value ?? 0n,
+      gas: opts.gas,
+      maxFeePerGas: opts.maxFeePerGas,
+      maxPriorityFeePerGas: opts.maxPriorityFeePerGas,
+    });
+    recordFlow({
+      method: "eth_sendTransaction",
+      host: "127.0.0.1:8545",
+      transport: "NYM MIXNET",
+      latencyMs: Math.round(performance.now() - started),
+      detail: "wallet broadcast through the local NullTrace proxy",
+    });
+    return hash;
+  } catch (sendErr) {
+    if (isUserRejected(sendErr)) {
+      throw new Error("Wallet rejected the transaction.");
+    }
+    throw new Error(errorText(sendErr));
+  }
 }
 
 export async function sendMixnetContractTx(opts: {
@@ -116,43 +162,29 @@ export async function sendMixnetContractTx(opts: {
       maxFeePerGas: fees.maxFeePerGas,
       maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
     });
-    return await mixnetPublicClient.sendRawTransaction({ serializedTransaction: signed });
+    const started = performance.now();
+    const hash = await mixnetPublicClient.sendRawTransaction({ serializedTransaction: signed });
+    recordFlow({
+      method: "eth_sendRawTransaction",
+      host: "bsc-testnet-rpc.publicnode.com",
+      transport: "NYM MIXNET",
+      latencyMs: Math.round(performance.now() - started),
+      detail: "offline wallet signature, mixnet broadcast",
+    });
+    return hash;
   } catch (err) {
     if (isUserRejected(err)) {
       throw new Error("Wallet rejected the signature request.");
     }
-
-    // MetaMask does not expose eth_signTransaction to dApps. Fall back to
-    // eth_sendTransaction so a normal install can still write. The wallet then
-    // broadcasts through its own RPC. Point MetaMask at the local NullTrace
-    // proxy if that broadcast must stay on Nym.
-    const started = performance.now();
-    try {
-      const hash = await wallet.sendTransaction({
-        account: opts.account,
-        chain: bscTestnet,
-        to: opts.to,
-        data: opts.data,
-        value: opts.value ?? 0n,
-        gas,
-        maxFeePerGas: fees.maxFeePerGas,
-        maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
-      });
-      recordFlow({
-        method: "eth_sendTransaction",
-        host: "injected-wallet",
-        transport: "DIRECT CLEARNET",
-        exitIp: null,
-        latencyMs: Math.round(performance.now() - started),
-        detail: "wallet broadcast via MetaMask RPC; use the local proxy to keep this hop on Nym",
-      });
-      return hash;
-    } catch (sendErr) {
-      if (isUserRejected(sendErr)) {
-        throw new Error("Wallet rejected the transaction.");
-      }
-      throw new Error(errorText(sendErr));
-    }
+    return sendViaWalletRpc({
+      account: opts.account,
+      to: opts.to,
+      data: opts.data,
+      value: opts.value,
+      gas,
+      maxFeePerGas: fees.maxFeePerGas,
+      maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+    });
   }
 }
 

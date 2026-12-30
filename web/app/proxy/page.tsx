@@ -1,4 +1,27 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { probeLocalProxy, type ProxyHealth } from "@/lib/proxy-rpc";
+
 export default function ProxyGuidePage() {
+  const [health, setHealth] = useState<ProxyHealth | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function refresh() {
+      const next = await probeLocalProxy();
+      if (!cancelled) setHealth(next);
+    }
+    void refresh();
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   return (
     <div className="space-y-6">
       <section className="panel p-5 sm:p-8">
@@ -6,6 +29,11 @@ export default function ProxyGuidePage() {
         <p className="mt-3 max-w-3xl text-sm text-mist">
           Run the drop-in proxy on loopback and point MetaMask’s Custom RPC URL at it. Wallet-originated broadcasts then
           leave through the mixnet instead of a public BSC RPC, covering the path a browser dApp cannot fully control.
+        </p>
+        <p className="mt-3 font-mono text-xs text-mist">
+          {health?.reachable
+            ? `Proxy reachable. Tunnel ${health.tunnelState ?? "unknown"}. JSON-RPC requests ${health.rpcRequests}.`
+            : "Proxy not reachable at http://127.0.0.1:8545."}
         </p>
       </section>
 

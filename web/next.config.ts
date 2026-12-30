@@ -10,7 +10,7 @@ const csp = [
   // BSC RPC hosts are omitted on purpose: mixFetch never uses connect-src, so a
   // direct browser fetch to those hosts is blocked. Same-origin /api/clearnet-rpc
   // is the documented benchmark baseline. ipify is allowed only for the source-IP proof.
-  "connect-src 'self' https://validator.nymtech.net https://api.ipify.org wss:",
+  "connect-src 'self' https://validator.nymtech.net https://api.ipify.org http://127.0.0.1:8545 http://localhost:8545 wss:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

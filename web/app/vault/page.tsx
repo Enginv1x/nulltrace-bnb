@@ -5,6 +5,8 @@ import { encodeFunctionData, formatUnits, parseUnits, zeroAddress, type Address,
 import { useAccount, useConnect, useDisconnect } from "wagmi";
 import { injected } from "wagmi";
 import { AddressLine } from "@/components/AddressLine";
+import { WritePathNote } from "@/components/WritePathNote";
+import { useWritePath } from "@/hooks/useWritePath";
 import { STATUS_LABEL, mockUsdtAbi, vaultAbi } from "@/lib/abis";
 import { DEPLOYMENT, isDeployed } from "@/lib/deployment";
 import { hasInjectedWallet, mixnetPublicClient, sendMixnetContractTx } from "@/lib/wallet-write";
@@ -27,6 +29,7 @@ export default function VaultPage() {
   const { address, isConnected, chainId } = useAccount();
   const { connect, isPending } = useConnect();
   const { disconnect } = useDisconnect();
+  const writePath = useWritePath(isConnected);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -187,6 +190,12 @@ export default function VaultPage() {
             )}
           </div>
         </div>
+        <WritePathNote
+          path={writePath.path}
+          busy={writePath.busy}
+          error={writePath.error}
+          onEnableProxy={() => void writePath.enableProxyNetwork()}
+        />
         {walletMissing ? (
           <div className="mt-4 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">
             No injected wallet found. Install MetaMask from{" "}
