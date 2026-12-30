@@ -16,7 +16,7 @@ In the browser, a leak guard wraps `fetch` and `XMLHttpRequest`. Direct calls to
 
 `NullTraceVault` is a testnet invoice escrow. A merchant creates an invoice, the designated payer locks tUSDT or native tBNB, the merchant releases, and either party can cancel under the contract rules. `MockUSDT` (`tUSDT`) has a 500 token faucet with a one hour cooldown.
 
-Reads always go through the mixnet public client. If the injected wallet supports `eth_signTransaction`, the dApp signs offline and broadcasts the raw transaction over Nym. MetaMask does not offer that method to dApps, so a normal install falls back to `eth_sendTransaction`. In that case MetaMask broadcasts through its own RPC. Point MetaMask at the local proxy at `http://127.0.0.1:8545` if that hop must stay on the mixnet.
+Reads always go through the mixnet public client. If the injected wallet supports `eth_signTransaction`, the dApp signs offline and broadcasts the raw transaction over Nym. MetaMask does not offer that method to dApps. In that case NullTrace asks MetaMask to add a BSC Testnet network whose RPC is the local proxy at `http://127.0.0.1:8545`, then checks the proxy request counter to see whether the wallet is actually using it. Writes that would leave through a public wallet RPC are refused.
 
 ```mermaid
 flowchart LR
@@ -44,6 +44,25 @@ Primary RPC: `https://bsc-testnet-rpc.publicnode.com`. Fallbacks: `https://data-
 
 Chain: BSC Testnet only (`97` / `0x61`). Deploy scripts abort on mainnet (`56` / `0x38`).
 
+## Evidence
+
+Recorded 30 December 2026. Full files are in `docs/evidence/`.
+
+Leak audit against the local console: browser-direct BSC RPC requests = 0. Hosts contacted were the app origin, `validator.nymtech.net`, and the Nym entry gateway websocket. CSP `connect-src` blocked `https://bsc-testnet-rpc.publicnode.com/`.
+
+Latency benchmark, 20 samples per flow, tunnel setup 9915 ms:
+
+| Flow | Mixnet warm median | Mixnet warm p95 | Clearnet warm median | Clearnet warm p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `eth_chainId` | 759 ms | 2888 ms | 52 ms | 284 ms |
+| `eth_getBalance` | 590 ms | 3669 ms | 115 ms | 262 ms |
+| `eth_call vaultStats` | 728 ms | 2823 ms | 119 ms | 249 ms |
+| `eth_getTransactionReceipt` | 805 ms | 2913 ms | 90 ms | 153 ms |
+
+The first mixnet `eth_chainId` after tunnel setup took 23613 ms. Later mixnet calls stay well above the clearnet baseline.
+
+Exit attribution uses `https://validator.nymtech.net/api/v1/nym-nodes/described`. A live lookup of exit IP `94.72.140.183` matched identity `DYS4pwgTxKznx93mWCTsmJKXHgDDwdS3N4urXyngDn6B`, country BG, `exit_ipr: true`.
+
 ## Run
 
 Node 22+ and Foundry.
@@ -55,7 +74,9 @@ cd contracts && forge test -vvv
 npm install
 npm test -w proxy
 npm run build -w web
-npm run dev -w web
+npm run start -w web
+npm run leak-audit
+npm run latency-bench
 npm run build -w proxy
 npx nulltrace-proxy
 ```
@@ -82,12 +103,14 @@ export PRIVATE_KEY=0x...   # testnet key only; never commit it
 
 - Topology lookup and the entry gateway WebSocket are clearnet bootstrap. Nym infrastructure sees the client IP on those two flows.
 - A browser dApp cannot rewrite MetaMask's own RPC unless the wallet is pointed at the local proxy.
-- MetaMask does not support `eth_signTransaction`. When offline signing is unavailable, writes use `eth_sendTransaction` and MetaMask broadcasts through its configured RPC. Reads still use Nym. This is the trade-off that makes a stock MetaMask install work.
+- MetaMask does not support `eth_signTransaction`. Offline signing is tried first. If that fails, NullTrace adds the local proxy network and refuses the write unless the proxy request counter shows the wallet is using `http://127.0.0.1:8545`.
+- MetaMask may keep an existing chain 97 entry with a public RPC. If the counter does not move, set the Custom RPC URL to the local proxy by hand.
+- mixFetch requests do not appear in a browser HAR. The leak audit HAR therefore shows bootstrap and origin traffic, not the mixnet hops themselves.
 - NullTrace hides network identity. Addresses, amounts, and invoice memos remain visible on chain.
 - Mainnet is out of scope. The app and deploy scripts abort on chain id 56.
 - Live IPs stay in the browser session.
 
-Measured mixnet latency and the source-IP proof are in `ROUTING_REPORT.md`.
+Measured mixnet latency and the source-IP proof are in `ROUTING_REPORT.md`. Recorded leak-audit and latency numbers are in `docs/evidence/`.
 
 ## License
 
