@@ -27,13 +27,20 @@ export async function mixnetFetch(input: RequestInfo | URL, init?: RequestInit):
       body,
       signal: init?.signal ?? AbortSignal.timeout(VIEM_TIMEOUT_MS),
     });
+    const text = await response.text();
     recordFlow({
       method,
       host: hostOf(url),
       transport: "NYM MIXNET",
       latencyMs: Math.round(performance.now() - started),
+      request: typeof body === "string" ? body : undefined,
+      response: text,
     });
-    return response;
+    return new Response(text, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   } catch (err) {
     recordFlow({
       method,

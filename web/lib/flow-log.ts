@@ -9,6 +9,8 @@ export interface FlowEvent {
   exitIp: string | null;
   latencyMs: number;
   detail?: string;
+  request?: string;
+  response?: string;
 }
 
 type Listener = (events: FlowEvent[]) => void;

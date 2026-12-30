@@ -84,6 +84,7 @@ export function installLeakGuard() {
         exitIp: null,
         latencyMs: Math.round(performance.now() - started),
         detail: "fail-closed guard blocked direct BSC RPC",
+        request: typeof init?.body === "string" ? init.body : undefined,
       });
       throw new BlockedLeakError(url);
     }

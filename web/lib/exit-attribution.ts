@@ -4,6 +4,8 @@ export type IpInfo = {
   asn: string | null;
   country: string | null;
   city: string | null;
+  lat: number | null;
+  lon: number | null;
 };
 
 export type NymExitNode = {

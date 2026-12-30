@@ -57,20 +57,31 @@ async function lookupIp(ip: string): Promise<IpInfo> {
   try {
     const response = await fetch(`https://ipinfo.io/${encodeURIComponent(ip)}/json`, { cache: "no-store" });
     if (!response.ok) {
-      return { ip, org: null, asn: null, country: null, city: null };
+      return { ip, org: null, asn: null, country: null, city: null, lat: null, lon: null };
     }
-    const body = (await response.json()) as { ip?: string; org?: string; country?: string; city?: string };
+    const body = (await response.json()) as {
+      ip?: string;
+      org?: string;
+      country?: string;
+      city?: string;
+      loc?: string;
+    };
     const org = body.org ?? null;
     const asn = org?.match(/^(AS\d+)/)?.[1] ?? null;
+    const [latRaw, lonRaw] = (body.loc ?? "").split(",");
+    const lat = Number(latRaw);
+    const lon = Number(lonRaw);
     return {
       ip: body.ip ?? ip,
       org,
       asn,
       country: body.country ?? null,
       city: body.city ?? null,
+      lat: Number.isFinite(lat) ? lat : null,
+      lon: Number.isFinite(lon) ? lon : null,
     };
   } catch {
-    return { ip, org: null, asn: null, country: null, city: null };
+    return { ip, org: null, asn: null, country: null, city: null, lat: null, lon: null };
   }
 }
 
