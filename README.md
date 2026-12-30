@@ -2,6 +2,8 @@
 
 **Live demo:** [https://nulltrace-bnb.vercel.app](https://nulltrace-bnb.vercel.app)
 
+The landing page is the before-and-after view. The live console is at [/console](https://nulltrace-bnb.vercel.app/console).
+
 I am Victor Ogundele, a network and security engineer in Nigeria. I run ISP networks, and I built NullTrace for the BNB Privacy Hackathon Nym Network Privacy Track.
 
 ## Problem

@@ -1,152 +1,42 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { encodeFunctionData } from "viem";
+import { useState } from "react";
 import { ExitAttributionNote } from "@/components/ExitAttributionNote";
 import { LatencyChart } from "@/components/LatencyChart";
-import { useExitAttribution } from "@/hooks/useExitAttribution";
-import { vaultAbi } from "@/lib/abis";
-import { IP_ECHO_URL, PRIMARY_RPC } from "@/lib/constants";
-import { DEPLOYMENT, isDeployed } from "@/lib/deployment";
+import { useSession } from "@/hooks/useSession";
+import { PRIMARY_RPC } from "@/lib/constants";
 import { getFlows } from "@/lib/flow-log";
-import { clearnetBenchmarkRpc, mixnetIpLookup, mixnetJsonRpc } from "@/lib/mix-rpc";
-
-type EvidenceBench = {
-  tunnelSetupMs: number;
-  flows: Array<{
-    name: string;
-    mixnet: { coldMs: number; warmMedianMs: number; warmP95Ms: number };
-    clearnet: { coldMs: number; warmMedianMs: number; warmP95Ms: number };
-  }>;
-};
-
-type EvidenceLeak = {
-  target: string;
-  bscRpcRequests: number;
-  hosts: Array<{ host: string; class: string; count: number }>;
-  cspViolations: Array<{ blockedUri: string; violatedDirective: string }>;
-};
-
-type BenchRow = {
-  name: string;
-  directMs: number;
-  mixnetMs: number;
-};
+import latency from "@/public/evidence/latency-bench.json";
+import leak from "@/public/evidence/leak-audit.json";
 
 export default function ReportPage() {
-  const [directIp, setDirectIp] = useState<string | null>(null);
-  const [mixIp, setMixIp] = useState<string | null>(null);
-  const [ipBusy, setIpBusy] = useState(false);
-  const [bench, setBench] = useState<BenchRow[]>([]);
-  const [benchBusy, setBenchBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [evidenceBench, setEvidenceBench] = useState<EvidenceBench | null>(null);
-  const [evidenceLeak, setEvidenceLeak] = useState<EvidenceLeak | null>(null);
-  const { attribution } = useExitAttribution(mixIp, directIp);
-
-  useEffect(() => {
-    void fetch("/evidence/latency-bench.json")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((value) => setEvidenceBench(value as EvidenceBench | null))
-      .catch(() => setEvidenceBench(null));
-    void fetch("/evidence/leak-audit.json")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((value) => setEvidenceLeak(value as EvidenceLeak | null))
-      .catch(() => setEvidenceLeak(null));
-  }, []);
-
-  const inventory = useMemo(
-    () => [
-      { flow: "BSC JSON-RPC reads (eth_*)", path: "Mixnet", notes: "viem http transport fetchFn = mixFetch" },
-      { flow: "BSC tx broadcast (eth_sendRawTransaction)", path: "Mixnet", notes: "used when the wallet can sign offline" },
-      { flow: "Wallet eth_sendTransaction fallback", path: "Local proxy", notes: "used only when MetaMask RPC is the NullTrace proxy" },
-      { flow: "IP echo api.ipify.org via mixFetch", path: "Mixnet", notes: "source-IP proof, mixnet leg" },
-      { flow: "validator.nymtech.net topology", path: "Clearnet bootstrap", notes: "required before any mixnet traffic exists" },
-      { flow: "Nym entry gateway WebSocket", path: "Clearnet bootstrap", notes: "wss: allowed; mixnet payload stays inside WASM" },
-      { flow: "api.ipify.org direct", path: "Clearnet proof", notes: "only used to compare against the mixnet exit IP" },
-      {
-        flow: "Same-origin /api/clearnet-rpc",
-        path: "Clearnet baseline",
-        notes: "read-only allowlist for the latency benchmark; browser-direct BSC RPC stays blocked",
-      },
-      { flow: "Browser-direct BSC RPC", path: "Blocked", notes: "JS leak guard blocks the host; CSP connect-src omits it" },
-    ],
-    [],
-  );
-
-  async function proveIp() {
-    setIpBusy(true);
-    setError(null);
-    try {
-      const direct = await fetch(IP_ECHO_URL);
-      const directJson = (await direct.json()) as { ip: string };
-      const mixed = await mixnetIpLookup();
-      setDirectIp(directJson.ip);
-      setMixIp(mixed);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIpBusy(false);
-    }
-  }
-
-  async function runBenchmark() {
-    setBenchBusy(true);
-    setError(null);
-    try {
-      const vaultCall = isDeployed()
-        ? encodeFunctionData({ abi: vaultAbi, functionName: "vaultStats" })
-        : "0x";
-      const vaultTo = isDeployed() ? DEPLOYMENT.nullTraceVault : "0x0000000000000000000000000000000000000001";
-
-      const flows: Array<{ name: string; method: string; params: unknown[] }> = [
-        { name: "eth_chainId", method: "eth_chainId", params: [] },
-        { name: "eth_blockNumber", method: "eth_blockNumber", params: [] },
-        { name: "eth_getBalance", method: "eth_getBalance", params: ["0x0000000000000000000000000000000000000001", "latest"] },
-        {
-          name: "eth_call vaultStats",
-          method: "eth_call",
-          params: [{ to: vaultTo, data: vaultCall === "0x" ? "0x18160ddd" : vaultCall }, "latest"],
-        },
-      ];
-
-      const rows: BenchRow[] = [];
-      for (const flow of flows) {
-        const directStarted = performance.now();
-        await clearnetBenchmarkRpc(flow.method, flow.params);
-        const directMs = Math.round(performance.now() - directStarted);
-
-        const mixStarted = performance.now();
-        await mixnetJsonRpc(flow.method, flow.params);
-        const mixnetMs = Math.round(performance.now() - mixStarted);
-        rows.push({ name: flow.name, directMs, mixnetMs });
-      }
-      setBench(rows);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBenchBusy(false);
-    }
-  }
+  const session = useSession();
+  const [error] = useState<string | null>(null);
 
   function exportReport() {
     const lines = [
-      "# NullTrace Routing Report",
+      "# NullTrace measurement note",
       "",
       `Generated: ${new Date().toISOString()}`,
       `Primary RPC: ${PRIMARY_RPC}`,
       "",
-      "## Source-IP proof",
+      "## Source IP",
       "",
-      `- Direct IP (session): ${directIp ?? "not run"}`,
-      `- Nym exit IP: ${mixIp ?? "not run"}`,
-      `- Differ: ${directIp && mixIp ? String(directIp !== mixIp) : "n/a"}`,
+      `- Direct IP (session): ${session.directIp ?? "not yet"}`,
+      `- Nym exit IP: ${session.exitIp ?? "not yet"}`,
+      `- Exit identity: ${session.attribution?.nym?.identityKey ?? "n/a"}`,
+      `- Exit country: ${session.attribution?.nym?.country ?? "n/a"}`,
       "",
-      "## 4-flow latency benchmark",
+      "## Recorded leak audit",
       "",
-      "| Flow | Direct (ms) | Nym mixnet (ms) |",
-      "| --- | ---: | ---: |",
-      ...bench.map((row) => `| ${row.name} | ${row.directMs} | ${row.mixnetMs} |`),
+      `- Browser-direct BSC RPC requests: ${leak.bscRpcRequests}`,
+      "",
+      "## Recorded latency",
+      "",
+      ...latency.flows.map(
+        (flow) =>
+          `- ${flow.name}: mixnet warm median ${flow.mixnet.warmMedianMs} ms, p95 ${flow.mixnet.warmP95Ms} ms`,
+      ),
       "",
       "## Recent packet flows",
       "",
@@ -159,197 +49,131 @@ export default function ReportPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "ROUTING_REPORT.md";
+    a.download = "nulltrace-measurement-note.md";
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  const maxMs = Math.max(1, ...bench.flatMap((row) => [row.directMs, row.mixnetMs]));
-
   return (
-    <div className="space-y-6">
-      <section className="panel p-5">
-        <h1 className="text-2xl font-semibold">Live Routing Report</h1>
-        <p className="mt-2 max-w-3xl text-sm text-mist">
-          Flow inventory, source-IP proof, and a four-flow latency benchmark. Direct IPs stay in this browser session.
+    <article className="space-y-12">
+      <header className="max-w-3xl">
+        <p className="font-mono text-xs uppercase tracking-[0.18em] text-mist">Measurement note</p>
+        <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">What does your RPC provider see?</h1>
+        <p className="mt-4 text-base text-mist">
+          I measured BSC Testnet JSON-RPC through the Nym mixnet and compared it with a same-origin clearnet baseline.
+          The numbers below are from the committed evidence and from this browser session.
         </p>
-        {error ? <div className="mt-3 rounded-lg border border-leak/40 bg-leak/10 px-3 py-2 text-sm text-leak">{error}</div> : null}
+        <button className="btn-ghost mt-4" onClick={exportReport}>
+          Export Markdown
+        </button>
+        {error ? <p className="mt-3 text-sm text-leak">{error}</p> : null}
+      </header>
+
+      <figure className="panel p-5">
+        <svg viewBox="0 0 720 120" className="w-full" role="img" aria-label="Request path from wallet to BSC RPC">
+          {[
+            [20, "Wallet"],
+            [150, "Entry"],
+            [280, "Mix 1-3"],
+            [430, "Exit"],
+            [560, "BSC RPC"],
+          ].map(([x, label]) => (
+            <g key={String(label)}>
+              <rect x={Number(x)} y="36" width="110" height="40" fill="none" stroke="#141414" />
+              <text x={Number(x) + 55} y="60" textAnchor="middle" fontSize="12" fill="#141414">
+                {label}
+              </text>
+            </g>
+          ))}
+          <path d="M130 56 H150 M260 56 H280 M390 56 H430 M540 56 H560" stroke="#ff5a1f" />
+          <path d="M75 90 H615" stroke="#b42318" strokeDasharray="4 4" />
+          <text x="300" y="108" fontSize="11" fill="#b42318">
+            direct path blocked
+          </text>
+        </svg>
+        <figcaption className="mt-3 text-sm text-mist">
+          Figure 1. The RPC provider sees the exit gateway. The direct path is blocked before it leaves the browser.
+        </figcaption>
+      </figure>
+
+      <section>
+        <h2 className="text-2xl font-semibold">1 Flow coverage</h2>
+        <p className="mt-2 text-sm text-mist">
+          Reads and signed broadcasts from the console go through mixFetch. Wallet broadcasts stay on Nym only when the
+          wallet can sign offline or MetaMask is using the local proxy.
+        </p>
       </section>
 
-      <section className="panel overflow-hidden">
-        <div className="border-b border-line px-4 py-3 text-sm font-semibold">Outbound Flow Inventory</div>
-        <div className="space-y-2 p-3 md:hidden">
-          {inventory.map((row) => (
-            <article key={row.flow} className="rounded-xl border border-line bg-obsidian/50 p-3">
-              <div className="text-sm text-frost">{row.flow}</div>
-              <div className="mt-1 font-mono text-xs text-cyan">{row.path}</div>
-              <div className="mt-2 text-sm text-mist">{row.notes}</div>
-            </article>
+      <section>
+        <h2 className="text-2xl font-semibold">2 Source IP</h2>
+        <p className="mt-2 text-sm text-mist">
+          Direct IP {session.directIp ?? "looking up"}. Exit IP {session.exitIp ?? "waiting for the tunnel"}.
+        </p>
+        <ExitAttributionNote attribution={session.attribution} />
+      </section>
+
+      <section>
+        <h2 className="text-2xl font-semibold">3 Bypass</h2>
+        <p className="mt-2 text-sm text-mist">
+          Recorded leak audit: {leak.bscRpcRequests} browser-direct BSC RPC requests. CSP connect-src blocked the public
+          testnet RPC host.
+        </p>
+        <ul className="mt-3 space-y-1 font-mono text-xs text-mist">
+          {leak.hosts.map((row) => (
+            <li key={`${row.host}-${row.class}`}>
+              {row.host || "(no host)"} · {row.class} · {row.count}
+            </li>
           ))}
-        </div>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="min-w-full text-left text-sm">
-            <thead className="font-mono text-[11px] text-mist">
-              <tr>
-                <th className="px-4 py-2">Flow</th>
-                <th className="px-4 py-2">Path</th>
-                <th className="px-4 py-2">Notes</th>
+        </ul>
+      </section>
+
+      <section>
+        <h2 className="text-2xl font-semibold">4 Latency</h2>
+        <p className="mt-2 text-sm text-mist">
+          Tunnel setup {latency.tunnelSetupMs} ms. Sample 1 of each series is cold. The first mixnet eth_chainId took{" "}
+          {latency.flows[0]?.mixnet.coldMs} ms.
+        </p>
+        <div className="mt-4 overflow-x-auto">
+          <table className="min-w-full text-left font-mono text-xs">
+            <thead>
+              <tr className="border-b border-line">
+                <th className="py-2 pr-3">Flow</th>
+                <th className="py-2 pr-3">Mixnet warm median</th>
+                <th className="py-2 pr-3">Mixnet warm p95</th>
+                <th className="py-2 pr-3">Clearnet warm median</th>
+                <th className="py-2">Clearnet warm p95</th>
               </tr>
             </thead>
             <tbody>
-              {inventory.map((row) => (
-                <tr key={row.flow} className="border-t border-line/70">
-                  <td className="px-4 py-2">{row.flow}</td>
-                  <td className="px-4 py-2 font-mono text-xs text-cyan">{row.path}</td>
-                  <td className="px-4 py-2 text-mist">{row.notes}</td>
+              {latency.flows.map((flow) => (
+                <tr key={flow.name} className="border-b border-line">
+                  <td className="py-2 pr-3">{flow.name}</td>
+                  <td className="py-2 pr-3">{flow.mixnet.warmMedianMs} ms</td>
+                  <td className="py-2 pr-3">{flow.mixnet.warmP95Ms} ms</td>
+                  <td className="py-2 pr-3">{flow.clearnet.warmMedianMs} ms</td>
+                  <td className="py-2">{flow.clearnet.warmP95Ms} ms</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <LatencyChart
+          flows={latency.flows.map((flow) => ({
+            name: flow.name,
+            mixnetWarmMedianMs: flow.mixnet.warmMedianMs,
+            clearnetWarmMedianMs: flow.clearnet.warmMedianMs,
+          }))}
+        />
       </section>
 
-      <section className="panel p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold">Source-IP Proof</h2>
-            <p className="text-sm text-mist">Compares clearnet ipify vs mixnet ipify. Live IPs are session-only.</p>
-          </div>
-          <button className="btn-mix" disabled={ipBusy} onClick={() => void proveIp()}>
-            {ipBusy ? "Proving…" : "Run Source-IP Proof"}
-          </button>
-        </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <IpCard label="Direct IP" value={directIp} tone="amber" />
-          <IpCard label="Nym exit IP" value={mixIp} tone="mix" />
-        </div>
-        <ExitAttributionNote attribution={attribution} />
+      <section>
+        <h2 className="text-2xl font-semibold">Limits</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-mist">
+          <li>Nym bootstrap still reveals the client IP to the entry gateway.</li>
+          <li>Mix node locations are not published by the tunnel, so this note does not invent them.</li>
+          <li>Addresses, amounts, and invoice memos remain visible on chain.</li>
+        </ul>
       </section>
-
-      <section className="panel p-5">
-        <h2 className="text-sm font-semibold">Recorded leak audit</h2>
-        {evidenceLeak ? (
-          <div className="mt-3 space-y-2 text-sm text-mist">
-            <p>
-              Target {evidenceLeak.target}. Browser-direct BSC RPC requests: {evidenceLeak.bscRpcRequests}.
-            </p>
-            <ul className="list-disc space-y-1 pl-5 font-mono text-xs">
-              {evidenceLeak.hosts.map((row) => (
-                <li key={row.host}>
-                  {row.host} · {row.class} · {row.count}
-                </li>
-              ))}
-            </ul>
-            {evidenceLeak.cspViolations[0] ? (
-              <p className="font-mono text-xs">
-                CSP {evidenceLeak.cspViolations[0].violatedDirective} blocked {evidenceLeak.cspViolations[0].blockedUri}
-              </p>
-            ) : (
-              <p>No CSP violation was recorded.</p>
-            )}
-          </div>
-        ) : (
-          <p className="mt-3 text-sm text-mist">No leak-audit evidence is published yet.</p>
-        )}
-      </section>
-
-      <section className="panel p-5">
-        <h2 className="text-sm font-semibold">Recorded latency benchmark</h2>
-        {evidenceBench ? (
-          <div className="mt-3 text-sm text-mist">
-            <p>Tunnel setup {evidenceBench.tunnelSetupMs} ms. Warm median and p95 are in docs/evidence/latency-bench.md.</p>
-            <div className="mt-3 overflow-x-auto">
-              <table className="min-w-full text-left font-mono text-xs">
-                <thead className="text-mist">
-                  <tr>
-                    <th className="py-1 pr-3">Flow</th>
-                    <th className="py-1 pr-3">Mixnet warm median</th>
-                    <th className="py-1 pr-3">Mixnet warm p95</th>
-                    <th className="py-1 pr-3">Clearnet warm median</th>
-                    <th className="py-1">Clearnet warm p95</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {evidenceBench.flows.map((flow) => (
-                    <tr key={flow.name} className="border-t border-line/70">
-                      <td className="py-1 pr-3">{flow.name}</td>
-                      <td className="py-1 pr-3">{flow.mixnet.warmMedianMs} ms</td>
-                      <td className="py-1 pr-3">{flow.mixnet.warmP95Ms} ms</td>
-                      <td className="py-1 pr-3">{flow.clearnet.warmMedianMs} ms</td>
-                      <td className="py-1">{flow.clearnet.warmP95Ms} ms</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <LatencyChart
-              flows={evidenceBench.flows.map((flow) => ({
-                name: flow.name,
-                mixnetWarmMedianMs: flow.mixnet.warmMedianMs,
-                clearnetWarmMedianMs: flow.clearnet.warmMedianMs,
-              }))}
-            />
-          </div>
-        ) : (
-          <p className="mt-3 text-sm text-mist">No latency evidence is published yet.</p>
-        )}
-      </section>
-
-      <section className="panel p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold">4-Flow Latency Benchmark</h2>
-            <p className="text-sm text-mist">
-              Direct baseline uses same-origin <code className="font-mono text-cyan">/api/clearnet-rpc</code> because CSP
-              blocks browser-direct BSC RPC. The endpoint accepts only{" "}
-              <code className="font-mono text-cyan">eth_chainId</code>, <code className="font-mono text-cyan">eth_blockNumber</code>,{" "}
-              <code className="font-mono text-cyan">eth_getBalance</code>, and <code className="font-mono text-cyan">eth_call</code>.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <button className="btn-mix" disabled={benchBusy} onClick={() => void runBenchmark()}>
-              {benchBusy ? "Running…" : "Run benchmark"}
-            </button>
-            <button className="btn-ghost" onClick={exportReport}>
-              Export ROUTING_REPORT.md
-            </button>
-          </div>
-        </div>
-        <div className="mt-5 space-y-4">
-          {bench.map((row) => (
-            <div key={row.name}>
-              <div className="mb-1 flex justify-between font-mono text-xs text-mist">
-                <span>{row.name}</span>
-                <span>
-                  direct {row.directMs} ms · mixnet {row.mixnetMs} ms
-                </span>
-              </div>
-              <Bar label="direct" ms={row.directMs} max={maxMs} color="bg-cyan" />
-              <Bar label="mixnet" ms={row.mixnetMs} max={maxMs} color="bg-mix" />
-            </div>
-          ))}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function IpCard({ label, value, tone }: { label: string; value: string | null; tone: "amber" | "mix" }) {
-  return (
-    <div className="rounded-xl border border-line bg-obsidian/50 px-4 py-3">
-      <div className="font-mono text-[11px] uppercase text-mist">{label}</div>
-      <div className={`mt-1 font-mono text-lg ${tone === "mix" ? "text-mix" : "text-amber"}`}>{value ?? "n/a"}</div>
-    </div>
-  );
-}
-
-function Bar({ label, ms, max, color }: { label: string; ms: number; max: number; color: string }) {
-  return (
-    <div className="mb-1 flex items-center gap-2">
-      <span className="w-14 font-mono text-[11px] text-mist">{label}</span>
-      <div className="h-2 flex-1 rounded bg-line">
-        <div className={`h-2 rounded ${color}`} style={{ width: `${Math.max(4, (ms / max) * 100)}%` }} />
-      </div>
-    </div>
+    </article>
   );
 }

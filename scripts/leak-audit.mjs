@@ -103,9 +103,9 @@ async function main() {
     recordHar: { path: harPath, content: "omit" },
   });
   const page = await context.newPage();
-  await page.goto(TARGET, { waitUntil: "domcontentloaded", timeout: 60_000 });
-  await page.getByText("Protected via Nym IPR").waitFor({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Simulate Clearnet Leak" }).click();
+  await page.goto(new URL("/console", TARGET).toString(), { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await page.getByText("Protected via Nym").waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Inject direct RPC" }).click();
   await page.getByText("BLOCKED LEAK: the guard intercepted").waitFor({ timeout: 15_000 });
   const csp = await page.evaluate(async () => {
     if (!window.__nulltraceAudit) return { violations: [] };
