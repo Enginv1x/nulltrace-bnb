@@ -4,18 +4,24 @@ import landDots from "@/lib/land-dots.json";
 
 type Point = { lat: number; lon: number; label: string };
 
-function project(lon: number, lat: number, width: number, height: number) {
-  const x = ((lon + 180) / 360) * width;
-  const y = ((90 - lat) / 180) * height;
-  return { x, y };
+const WIDTH = 900;
+const HEIGHT = 460;
+const LON_MIN = -170;
+const LON_MAX = 190;
+const LAT_MAX = 72;
+const LAT_MIN = -40;
+
+function project(lon: number, lat: number) {
+  return {
+    x: ((lon - LON_MIN) / (LON_MAX - LON_MIN)) * WIDTH,
+    y: ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * HEIGHT,
+  };
 }
 
-function arcPoints(from: Point, to: Point, width: number, height: number) {
-  const a = project(from.lon, from.lat, width, height);
-  const b = project(to.lon, to.lat, width, height);
-  const mx = (a.x + b.x) / 2;
-  const my = Math.min(a.y, b.y) - 36;
-  return { a, b, mx, my };
+function quad(a: { x: number; y: number }, c: { x: number; y: number }, b: { x: number; y: number }, t: number) {
+  const x = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x;
+  const y = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y;
+  return { x, y };
 }
 
 export function WorldMap({
@@ -27,64 +33,73 @@ export function WorldMap({
   exit: Point | null;
   connecting: boolean;
 }) {
-  const width = 720;
-  const height = 360;
-  const route = origin && exit ? arcPoints(origin, exit, width, height) : null;
-  const hops = route
-    ? [0.28, 0.5, 0.72].map((t) => {
-        const x = (1 - t) * (1 - t) * route.a.x + 2 * (1 - t) * t * route.mx + t * t * route.b.x;
-        const y = (1 - t) * (1 - t) * route.a.y + 2 * (1 - t) * t * route.my + t * t * route.b.y;
-        return { x, y };
-      })
-    : [];
+  const start = origin ? project(origin.lon, origin.lat) : null;
+  const end = exit ? project(exit.lon, exit.lat) : null;
+  const control =
+    start && end
+      ? { x: (start.x + end.x) / 2, y: Math.min(start.y, end.y) - 48 }
+      : null;
+  const hops = start && end && control ? [0.32, 0.5, 0.68].map((t) => quad(start, control, end, t)) : [];
+  const rpc = end ? { x: Math.min(WIDTH - 28, end.x + 54), y: end.y + 18 } : null;
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label="Route from visitor location to Nym exit">
-      {(landDots as Array<[number, number]>).map(([lon, lat]) => {
-        const { x, y } = project(lon, lat, width, height);
-        return <circle key={`${lon}:${lat}`} cx={x} cy={y} r="1.15" fill="#3a4046" />;
-      })}
-      {route ? (
+    <svg
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      className="h-full w-full"
+      preserveAspectRatio="xMidYMid meet"
+      role="img"
+      aria-label="Route from the visitor location to the Nym exit gateway"
+    >
+      {(landDots as Array<[number, number]>)
+        .filter(([, lat]) => lat <= LAT_MAX && lat >= LAT_MIN)
+        .map(([lon, lat]) => {
+          const { x, y } = project(lon, lat);
+          return <circle key={`${lon}:${lat}`} cx={x} cy={y} r="1.7" fill="#3d444b" />;
+        })}
+      {start && end && control ? (
         <path
-          d={`M ${route.a.x} ${route.a.y} Q ${route.mx} ${route.my} ${route.b.x} ${route.b.y}`}
+          d={`M ${start.x} ${start.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`}
           fill="none"
           stroke="#f2b544"
-          strokeWidth="1.4"
+          strokeWidth="1.8"
+          className="route-draw"
         />
       ) : null}
+      {end && rpc ? <path d={`M ${end.x} ${end.y} L ${rpc.x} ${rpc.y}`} stroke="#5fb3a1" strokeWidth="1.4" /> : null}
       {hops.map((hop, index) => (
         <g key={index}>
-          <circle cx={hop.x} cy={hop.y} r="3.2" fill="#111315" stroke="#f2b544" strokeWidth="1.2" />
+          <circle cx={hop.x} cy={hop.y} r="4" fill="#111315" stroke="#f2b544" strokeWidth="1.4" />
+          <text x={hop.x} y={hop.y + (index === 2 ? 18 : -10)} textAnchor="middle" fill="#f2b544" fontSize="11">
+            mix layer {index + 1}
+          </text>
         </g>
       ))}
-      {origin ? (
+      {start && origin ? (
         <g>
-          <circle cx={project(origin.lon, origin.lat, width, height).x} cy={project(origin.lon, origin.lat, width, height).y} r="4" fill="#e8e6e1" />
-          <text
-            x={project(origin.lon, origin.lat, width, height).x + 8}
-            y={project(origin.lon, origin.lat, width, height).y - 8}
-            fill="#e8e6e1"
-            fontSize="11"
-          >
-            {origin.label}
+          <circle cx={start.x} cy={start.y} r="5" fill="#e8e6e1" />
+          <text x={start.x - 8} y={start.y + 18} textAnchor="end" fill="#e8e6e1" fontSize="12">
+            You ({origin.label})
           </text>
         </g>
       ) : null}
-      {exit ? (
+      {end && exit ? (
         <g>
-          <circle cx={project(exit.lon, exit.lat, width, height).x} cy={project(exit.lon, exit.lat, width, height).y} r="4" fill="#5fb3a1" />
-          <text
-            x={project(exit.lon, exit.lat, width, height).x + 8}
-            y={project(exit.lon, exit.lat, width, height).y - 8}
-            fill="#5fb3a1"
-            fontSize="11"
-          >
-            {exit.label}
+          <circle cx={end.x} cy={end.y} r="5" fill="#5fb3a1" />
+          <text x={end.x} y={end.y - 12} textAnchor="middle" fill="#5fb3a1" fontSize="12">
+            Exit gateway ({exit.label})
+          </text>
+        </g>
+      ) : null}
+      {rpc ? (
+        <g>
+          <rect x={rpc.x - 7} y={rpc.y - 7} width="14" height="14" fill="#1a1d20" stroke="#5fb3a1" />
+          <text x={rpc.x + 12} y={rpc.y + 16} fill="#5fb3a1" fontSize="12">
+            BSC RPC
           </text>
         </g>
       ) : null}
       {connecting ? (
-        <text x="16" y="24" fill="#8a8f94" fontSize="12">
+        <text x="18" y="28" fill="#8a8f94" fontSize="13">
           Connecting the mixnet tunnel
         </text>
       ) : null}

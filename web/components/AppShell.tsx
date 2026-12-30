@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { BrandMark } from "./BrandMark";
+import { HeaderStatus } from "./HeaderStatus";
 
 const NAV = [
   { href: "/console", label: "Console" },
@@ -20,12 +22,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const theme = themeFor(pathname);
   const landing = pathname === "/";
+  const dark = theme === "dark";
 
   return (
     <div data-theme={theme} className="min-h-screen bg-obsidian text-frost">
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <Link href="/" className="text-lg font-semibold tracking-tight">
+          <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <BrandMark />
             NullTrace
           </Link>
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-mist">
@@ -45,6 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Open live console
               </Link>
             ) : null}
+            {dark ? <HeaderStatus /> : null}
           </nav>
         </div>
       </header>

@@ -1,41 +1,56 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { encodeFunctionData } from "viem";
 import { WorldMap } from "@/components/WorldMap";
 import { useSession } from "@/hooks/useSession";
+import { vaultAbi } from "@/lib/abis";
 import { PRIMARY_RPC } from "@/lib/constants";
 import { probeCspDirectRpc } from "@/lib/csp-probe";
-import { formatUtcTimestamp, subscribeFlows, type FlowEvent } from "@/lib/flow-log";
+import { DEPLOYMENT } from "@/lib/deployment";
+import { formatUtcTimestamp, subscribeFlows, type FlowEvent, type FlowTransport } from "@/lib/flow-log";
 import { BlockedLeakError } from "@/lib/leak-guard";
 import { mixnetJsonRpc } from "@/lib/mix-rpc";
 import { formatUptime, sessionStats, shortIdentity } from "@/lib/session-stats";
+
+const TAG: Record<FlowTransport, string> = {
+  "NYM MIXNET": "mixnet",
+  "BOOTSTRAP EXCEPTION": "bootstrap",
+  "BLOCKED LEAK": "blocked",
+  "DIRECT CLEARNET": "clearnet",
+};
+
+let warmupPromise: Promise<void> | undefined;
+
+async function warmSession() {
+  const vaultCall = encodeFunctionData({ abi: vaultAbi, functionName: "vaultStats" });
+  await mixnetJsonRpc("eth_chainId");
+  await mixnetJsonRpc("eth_blockNumber");
+  await mixnetJsonRpc("eth_getBalance", [DEPLOYMENT.nullTraceVault, "latest"]);
+  await mixnetJsonRpc("eth_call", [{ to: DEPLOYMENT.nullTraceVault, data: vaultCall }, "latest"]);
+  await mixnetJsonRpc("eth_blockNumber");
+  await mixnetJsonRpc("eth_blockNumber");
+}
 
 export default function ConsolePage() {
   const session = useSession();
   const [flows, setFlows] = useState<FlowEvent[]>([]);
   const [selected, setSelected] = useState<FlowEvent | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => subscribeFlows(setFlows), []);
 
   useEffect(() => {
-    let active = true;
-    void mixnetJsonRpc("eth_blockNumber")
-      .then(() => {
-        if (active) setNote(null);
-      })
-      .catch((err) => {
-        if (active) setNote(err instanceof Error ? err.message : "Initial mixnet read failed");
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (session.tunnel.state !== "ready") return;
+    warmupPromise ??= warmSession().catch(() => {
+      warmupPromise = undefined;
+    });
+  }, [session.tunnel.state]);
 
   const stats = useMemo(() => sessionStats(flows), [flows]);
   const connecting = session.tunnel.state !== "ready";
-  const blocked = session.tunnel.state === "failed";
+  const failed = session.tunnel.state === "failed";
   const origin =
     session.attribution?.direct?.lat != null && session.attribution.direct.lon != null
       ? {
@@ -49,7 +64,7 @@ export default function ConsolePage() {
       ? {
           lat: session.attribution.exit.lat,
           lon: session.attribution.exit.lon,
-          label: session.attribution.nym?.country ?? session.attribution.exit.country ?? "Exit",
+          label: session.attribution.nym?.country ?? session.attribution.exit.country ?? "unknown",
         }
       : null;
 
@@ -57,8 +72,6 @@ export default function ConsolePage() {
     setBusy(true);
     try {
       await mixnetJsonRpc("eth_blockNumber");
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Live read failed");
     } finally {
       setBusy(false);
     }
@@ -72,44 +85,74 @@ export default function ConsolePage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
       });
-      setNote("The direct RPC call was not blocked.");
     } catch (err) {
-      await probeCspDirectRpc();
-      setNote(err instanceof BlockedLeakError ? "BLOCKED LEAK: the guard intercepted the direct BSC RPC call." : String(err));
+      if (!(err instanceof BlockedLeakError)) {
+        await probeCspDirectRpc();
+      } else {
+        await probeCspDirectRpc();
+      }
     } finally {
       setBusy(false);
     }
   }
 
+  async function copyIdentity() {
+    const value = session.attribution?.nym?.identityKey;
+    if (!value) return;
+    await navigator.clipboard.writeText(value);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
+  }
+
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 xl:grid-cols-[220px_minmax(0,1fr)_280px]">
-        <aside className="panel p-4 text-sm">
-          <div className="font-mono text-[11px] uppercase tracking-wide text-mist">Live status</div>
-          <p className="mt-2">
-            {blocked ? "Tunnel failed" : connecting ? "Connecting" : "Protected via Nym"}
-          </p>
-          <dl className="mt-4 space-y-2 font-mono text-xs text-mist">
-            <div>Exit {shortIdentity(session.attribution?.nym?.identityKey)}</div>
-            <div>Country {session.attribution?.nym?.country ?? "n/a"}</div>
-            <div>Role {session.attribution?.nym?.exitIpr ? "exit IPR" : "n/a"}</div>
-            <div>ISP {session.attribution?.exit?.org ?? "n/a"}</div>
-            <div>Uptime {session.readyAt ? formatUptime(session.uptimeSec) : "n/a"}</div>
-          </dl>
-        </aside>
+      <div className="grid gap-3 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
+        <div className="space-y-3">
+          <aside className="panel">
+            <div className="border-b border-line px-4 py-2 font-mono text-[11px] uppercase tracking-wide text-mist">Live status</div>
+            <Row label="State" value={failed ? "Tunnel failed" : connecting ? "Connecting" : "Protected via Nym"} dot={failed ? "bg-leak" : connecting ? "bg-amber" : "bg-mix"} />
+            <Row label="Protection" value={failed ? "Blocked" : connecting ? "Starting" : "Active"} />
+            <Row label="Transport" value="Nym mixnet" />
+            <Row label="Route" value="entry, 3 mix layers, exit" />
+          </aside>
+          <aside className="panel">
+            <div className="border-b border-line px-4 py-2 font-mono text-[11px] uppercase tracking-wide text-mist">Exit node</div>
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 font-mono text-xs">
+              <span className="text-mist">Identity</span>
+              <button className="text-frost" onClick={() => void copyIdentity()}>
+                {copied ? "Copied" : shortIdentity(session.attribution?.nym?.identityKey)}
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 font-mono text-xs">
+              <span className="text-mist">Country</span>
+              <span className="border border-line px-1.5 py-0.5">{session.attribution?.nym?.country ?? "n/a"}</span>
+            </div>
+            <Row label="Role" value={session.attribution?.nym?.exitIpr ? "exit IPR" : "n/a"} />
+            <Row label="ISP" value={session.attribution?.exit?.org ?? "n/a"} />
+            <Row label="Uptime" value={session.readyAt ? formatUptime(session.uptimeSec) : "n/a"} />
+            <Row label="Updated" value={session.updatedAt ? `${session.updatedAt.slice(11, 19)} UTC` : "n/a"} />
+          </aside>
+        </div>
 
-        <section className="panel p-3">
-          <WorldMap origin={origin} exit={exit} connecting={connecting} />
-          <p className="mt-2 font-mono text-[11px] text-mist">
-            Mix layers 1-3 are unlabelled hops. Their locations are hidden by design. The exit country comes from the live
-            Nym directory match.
-          </p>
+        <section className="panel flex min-h-[420px] flex-col">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-line px-3 py-2 font-mono text-[11px] text-mist">
+            <span>You</span>
+            <span className="text-amber">Request route</span>
+            <span className="text-mix">Protected traffic</span>
+            <span className="text-leak">Blocked</span>
+            <span>Mix layer locations hidden by design</span>
+          </div>
+          <div className="relative min-h-[480px] flex-1">
+            <div className="absolute inset-0 p-2">
+              <WorldMap origin={origin} exit={exit} connecting={connecting} />
+            </div>
+          </div>
         </section>
 
         <aside className="panel flex max-h-[640px] flex-col">
-          <div className="flex flex-col gap-2 border-b border-line px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
             <div className="font-mono text-[11px] uppercase tracking-wide text-mist">Live request feed</div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex items-center gap-2">
               <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} onClick={() => void liveRead()}>
                 Live read
               </button>
@@ -118,7 +161,6 @@ export default function ConsolePage() {
               </button>
             </div>
           </div>
-          {note ? <p className="border-b border-line px-3 py-2 font-mono text-[11px] text-mist">{note}</p> : null}
           <div className="overflow-auto">
             {flows.length === 0 ? (
               <p className="px-3 py-4 text-sm text-mist">Waiting for the first observed request.</p>
@@ -135,9 +177,15 @@ export default function ConsolePage() {
                       {flow.transport === "BLOCKED LEAK" ? "BLOCKED" : "OK"}
                     </span>
                   </div>
-                  <div className="mt-1 font-mono text-[11px] text-mist">
-                    {formatUtcTimestamp(flow.timestamp)} · {flow.latencyMs} ms · {flow.host}
+                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-mist">
+                    <span className="border border-line px-1">{TAG[flow.transport]}</span>
+                    <span>{formatUtcTimestamp(flow.timestamp)}</span>
+                    <span>{flow.latencyMs} ms</span>
                   </div>
+                  <div className="mt-1 break-all font-mono text-[11px] text-mist">{flow.host}</div>
+                  {flow.transport === "BLOCKED LEAK" ? (
+                    <p className="mt-1 text-[11px] text-leak">The guard intercepted this direct BSC RPC call.</p>
+                  ) : null}
                 </button>
               ))
             )}
@@ -159,11 +207,31 @@ export default function ConsolePage() {
       ) : null}
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Flows covered" value={String(stats.flowsCovered)} note="distinct RPC methods this session" />
+        <Stat label="Flows covered" value={String(stats.flowsCovered)} note="distinct mixnet RPC methods" />
         <Stat label="Direct leaks" value={String(stats.directLeaks)} note="browser-direct BSC RPC" />
-        <Stat label="p50 latency" value={stats.p50Ms == null ? "collecting" : `${stats.p50Ms} ms`} note={`${stats.sampleCount} mixnet RPC samples`} />
-        <Stat label="p95 latency" value={stats.p95Ms == null ? "collecting" : `${stats.p95Ms} ms`} note={`${stats.sampleCount} mixnet RPC samples`} />
+        <Stat
+          label="p50 latency"
+          value={stats.p50Ms == null ? "collecting" : `${stats.p50Ms} ms`}
+          note={`from ${stats.sampleCount} mixnet samples`}
+        />
+        <Stat
+          label="p95 latency"
+          value={stats.p95Ms == null ? "collecting" : `${stats.p95Ms} ms`}
+          note={`from ${stats.sampleCount} mixnet samples`}
+        />
       </section>
+    </div>
+  );
+}
+
+function Row({ label, value, dot }: { label: string; value: string; dot?: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2 font-mono text-xs last:border-b-0">
+      <span className="text-mist">{label}</span>
+      <span className="inline-flex items-center gap-2 text-right text-frost">
+        {dot ? <span className={`h-1.5 w-1.5 ${dot}`} /> : null}
+        {value}
+      </span>
     </div>
   );
 }

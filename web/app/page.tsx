@@ -40,8 +40,8 @@ export default function HomePage() {
         {connecting ? (
           <p className="mt-4 text-sm text-mist">Connecting the mixnet tunnel. The first setup usually takes about 10 seconds.</p>
         ) : null}
-        <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_auto_1fr] lg:items-center">
-          <article className="border border-line p-4">
+        <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_140px_1fr] lg:items-stretch">
+          <article className="flex h-full min-h-[280px] flex-col border border-line p-4">
             <h2 className="text-sm font-medium text-[#ff5a1f]">Without NullTrace</h2>
             <pre className="mt-3 overflow-auto font-mono text-xs leading-6">
 {`{
@@ -53,14 +53,19 @@ export default function HomePage() {
 }`}
             </pre>
           </article>
-          <div className="flex items-center justify-center gap-3 font-mono text-[11px] text-mist">
-            {["mix 1", "mix 2", "mix 3"].map((label) => (
-              <span key={label} className={`border border-line px-2 py-1 ${connecting ? "opacity-60" : ""}`}>
-                {label}
-              </span>
-            ))}
+          <div className="flex flex-col items-center justify-center gap-3 px-2">
+            <div className={`path-line w-full ${connecting ? "is-connecting" : ""}`}>
+              <span style={{ left: "18%" }} />
+              <span style={{ left: "46%" }} />
+              <span style={{ left: "74%" }} />
+            </div>
+            <div className="flex w-full justify-between font-mono text-[10px] text-mist">
+              <span>mix 1</span>
+              <span>mix 2</span>
+              <span>mix 3</span>
+            </div>
           </div>
-          <article className="border border-line p-4">
+          <article className="flex h-full min-h-[280px] flex-col border border-line p-4">
             <h2 className="text-sm font-medium">With NullTrace</h2>
             <pre className="mt-3 overflow-auto font-mono text-xs leading-6">
 {`{
