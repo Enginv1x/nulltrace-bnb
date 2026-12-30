@@ -245,7 +245,7 @@ function Row({ label, value, dot, nowrap }: { label: string; value: string; dot?
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
     <div className="panel p-4">
-      <div className="font-mono text-[11px] uppercase tracking-wide text-mist">{label}</div>
+      <div className="whitespace-nowrap font-mono text-[11px] uppercase tracking-wide text-mist">{label}</div>
       <div className="mt-2 text-2xl font-semibold">{value}</div>
       <div className="mt-1 text-xs text-mist">{note}</div>
     </div>

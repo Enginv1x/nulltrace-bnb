@@ -129,8 +129,8 @@ export function WorldMap({
         <g>
           <circle cx={end.x} cy={end.y} r="5.5" fill="#5fb3a1" />
           <text
-            x={clamp(end.x + (width < 480 ? 8 : 12), 12, width - 128)}
-            y={clamp(end.y - (width < 480 ? 20 : 16), 16, height - 12)}
+            x={clamp(end.x + (width < 480 ? 16 : 12), 12, width - 128)}
+            y={clamp(end.y - (width < 480 ? 22 : 16), 16, height - 12)}
             textAnchor="start"
             fill="#5fb3a1"
             fontSize={font + 1}
@@ -142,7 +142,7 @@ export function WorldMap({
       {rpc ? (
         <g>
           <rect x={rpc.x - 8} y={rpc.y - 8} width="16" height="16" fill="#1a1d20" stroke="#5fb3a1" />
-          <text x={clamp(rpc.x + 12, 12, width - 62)} y={clamp(rpc.y + 4, 16, height - 8)} fill="#5fb3a1" fontSize={font + 1}>
+          <text x={clamp(rpc.x + 12, 12, width - 62)} y={clamp(rpc.y + (width < 480 ? 16 : 4), 16, height - 8)} fill="#5fb3a1" fontSize={font + 1}>
             BSC RPC
           </text>
         </g>
