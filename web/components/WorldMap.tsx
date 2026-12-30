@@ -5,7 +5,7 @@ import landDots from "@/lib/land-dots.json";
 type Point = { lat: number; lon: number; label: string };
 
 const WIDTH = 900;
-const HEIGHT = 460;
+const HEIGHT = 560;
 const LON_MIN = -170;
 const LON_MAX = 190;
 const LAT_MAX = 72;

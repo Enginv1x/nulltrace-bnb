@@ -142,10 +142,8 @@ export default function ConsolePage() {
             <span className="text-leak">Blocked</span>
             <span>Mix layer locations hidden by design</span>
           </div>
-          <div className="relative min-h-[480px] flex-1">
-            <div className="absolute inset-0 p-2">
-              <WorldMap origin={origin} exit={exit} connecting={connecting} />
-            </div>
+          <div className="map-stage">
+            <WorldMap origin={origin} exit={exit} connecting={connecting} />
           </div>
         </section>
 

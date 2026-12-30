@@ -41,7 +41,7 @@ export default function HomePage() {
           <p className="mt-4 text-sm text-mist">Connecting the mixnet tunnel. The first setup usually takes about 10 seconds.</p>
         ) : null}
         <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_140px_1fr] lg:items-stretch">
-          <article className="flex h-full min-h-[280px] flex-col border border-line p-4">
+          <article className="flex min-h-[320px] flex-col border border-line p-4 lg:min-h-full">
             <h2 className="text-sm font-medium text-[#ff5a1f]">Without NullTrace</h2>
             <pre className="mt-3 overflow-auto font-mono text-xs leading-6">
 {`{
@@ -65,7 +65,7 @@ export default function HomePage() {
               <span>mix 3</span>
             </div>
           </div>
-          <article className="flex h-full min-h-[280px] flex-col border border-line p-4">
+          <article className="flex min-h-[320px] flex-col border border-line p-4 lg:min-h-full">
             <h2 className="text-sm font-medium">With NullTrace</h2>
             <pre className="mt-3 overflow-auto font-mono text-xs leading-6">
 {`{
