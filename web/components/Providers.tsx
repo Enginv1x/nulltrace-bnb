@@ -3,7 +3,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { WagmiProvider } from "wagmi";
-import { installLeakGuard } from "@/lib/leak-guard";
+import { probeCspDirectRpc } from "@/lib/csp-probe";
+import { getCspViolations, installLeakGuard } from "@/lib/leak-guard";
 import { wagmiConfig } from "@/lib/wagmi";
 import { ensureTunnel } from "@/lib/tunnel";
 
@@ -12,6 +13,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     installLeakGuard();
+    window.__nulltraceAudit = { probeCspDirectRpc, getCspViolations };
     void ensureTunnel().catch((err) => {
       console.error("Nym tunnel bootstrap failed", err);
     });

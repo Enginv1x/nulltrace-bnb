@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { PRIMARY_RPC } from "@/lib/constants";
+import { probeCspDirectRpc } from "@/lib/csp-probe";
 import { BlockedLeakError } from "@/lib/leak-guard";
 
 export function LeakDemo() {
@@ -21,10 +22,14 @@ export function LeakDemo() {
     } catch (err) {
       const blockedLeak = err instanceof BlockedLeakError || (err instanceof Error && /BLOCKED LEAK|Failed to fetch|CSP/i.test(err.message));
       setBlocked(true);
+      const csp = await probeCspDirectRpc();
+      const cspNote = csp.violations[0]
+        ? ` CSP ${csp.violations[0].violatedDirective} blocked ${csp.violations[0].blockedUri}.`
+        : "";
       setStatus(
         blockedLeak
-          ? "BLOCKED LEAK: the guard intercepted the direct BSC RPC call before any byte left."
-          : `Blocked: ${err instanceof Error ? err.message : String(err)}`,
+          ? `BLOCKED LEAK: the guard intercepted the direct BSC RPC call before any byte left.${cspNote}`
+          : `Blocked: ${err instanceof Error ? err.message : String(err)}${cspNote}`,
       );
     }
   }

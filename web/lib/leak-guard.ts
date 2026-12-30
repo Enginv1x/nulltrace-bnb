@@ -6,6 +6,32 @@ const BLOCKED = new Set<string>(BSC_RPC_HOSTS);
 let installed = false;
 let nativeFetch: typeof fetch | null = null;
 
+export type CspViolation = {
+  blockedUri: string;
+  violatedDirective: string;
+  originalPolicy: string;
+  timestamp: string;
+};
+
+const cspViolations: CspViolation[] = [];
+
+export function getCspViolations() {
+  return [...cspViolations];
+}
+
+export function getNativeFetch() {
+  return nativeFetch;
+}
+
+declare global {
+  interface Window {
+    __nulltraceAudit?: {
+      probeCspDirectRpc: () => Promise<unknown>;
+      getCspViolations: () => unknown;
+    };
+  }
+}
+
 export class BlockedLeakError extends Error {
   constructor(url: string) {
     super(`BLOCKED LEAK: direct clearnet request to ${hostOf(url)} was intercepted before any byte left the browser`);
@@ -35,6 +61,16 @@ export function installLeakGuard() {
   if (installed || typeof window === "undefined") return;
   installed = true;
   nativeFetch = window.fetch.bind(window);
+
+  document.addEventListener("securitypolicyviolation", (event) => {
+    cspViolations.unshift({
+      blockedUri: event.blockedURI,
+      violatedDirective: event.violatedDirective,
+      originalPolicy: event.originalPolicy,
+      timestamp: new Date().toISOString(),
+    });
+    if (cspViolations.length > 50) cspViolations.pop();
+  });
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;

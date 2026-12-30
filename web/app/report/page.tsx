@@ -1,12 +1,31 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { encodeFunctionData } from "viem";
+import { ExitAttributionNote } from "@/components/ExitAttributionNote";
+import { LatencyChart } from "@/components/LatencyChart";
+import { useExitAttribution } from "@/hooks/useExitAttribution";
 import { vaultAbi } from "@/lib/abis";
 import { IP_ECHO_URL, PRIMARY_RPC } from "@/lib/constants";
 import { DEPLOYMENT, isDeployed } from "@/lib/deployment";
 import { getFlows } from "@/lib/flow-log";
 import { clearnetBenchmarkRpc, mixnetIpLookup, mixnetJsonRpc } from "@/lib/mix-rpc";
+
+type EvidenceBench = {
+  tunnelSetupMs: number;
+  flows: Array<{
+    name: string;
+    mixnet: { coldMs: number; warmMedianMs: number; warmP95Ms: number };
+    clearnet: { coldMs: number; warmMedianMs: number; warmP95Ms: number };
+  }>;
+};
+
+type EvidenceLeak = {
+  target: string;
+  bscRpcRequests: number;
+  hosts: Array<{ host: string; class: string; count: number }>;
+  cspViolations: Array<{ blockedUri: string; violatedDirective: string }>;
+};
 
 type BenchRow = {
   name: string;
@@ -21,12 +40,26 @@ export default function ReportPage() {
   const [bench, setBench] = useState<BenchRow[]>([]);
   const [benchBusy, setBenchBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [evidenceBench, setEvidenceBench] = useState<EvidenceBench | null>(null);
+  const [evidenceLeak, setEvidenceLeak] = useState<EvidenceLeak | null>(null);
+  const { attribution } = useExitAttribution(mixIp, directIp);
+
+  useEffect(() => {
+    void fetch("/evidence/latency-bench.json")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((value) => setEvidenceBench(value as EvidenceBench | null))
+      .catch(() => setEvidenceBench(null));
+    void fetch("/evidence/leak-audit.json")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((value) => setEvidenceLeak(value as EvidenceLeak | null))
+      .catch(() => setEvidenceLeak(null));
+  }, []);
 
   const inventory = useMemo(
     () => [
       { flow: "BSC JSON-RPC reads (eth_*)", path: "Mixnet", notes: "viem http transport fetchFn = mixFetch" },
       { flow: "BSC tx broadcast (eth_sendRawTransaction)", path: "Mixnet", notes: "used when the wallet can sign offline" },
-      { flow: "Wallet eth_sendTransaction fallback", path: "Wallet RPC", notes: "MetaMask broadcast path if offline signing is unavailable" },
+      { flow: "Wallet eth_sendTransaction fallback", path: "Local proxy", notes: "used only when MetaMask RPC is the NullTrace proxy" },
       { flow: "IP echo api.ipify.org via mixFetch", path: "Mixnet", notes: "source-IP proof, mixnet leg" },
       { flow: "validator.nymtech.net topology", path: "Clearnet bootstrap", notes: "required before any mixnet traffic exists" },
       { flow: "Nym entry gateway WebSocket", path: "Clearnet bootstrap", notes: "wss: allowed; mixnet payload stays inside WASM" },
@@ -190,6 +223,76 @@ export default function ReportPage() {
           <IpCard label="Direct IP" value={directIp} tone="amber" />
           <IpCard label="Nym exit IP" value={mixIp} tone="mix" />
         </div>
+        <ExitAttributionNote attribution={attribution} />
+      </section>
+
+      <section className="panel p-5">
+        <h2 className="text-sm font-semibold">Recorded leak audit</h2>
+        {evidenceLeak ? (
+          <div className="mt-3 space-y-2 text-sm text-mist">
+            <p>
+              Target {evidenceLeak.target}. Browser-direct BSC RPC requests: {evidenceLeak.bscRpcRequests}.
+            </p>
+            <ul className="list-disc space-y-1 pl-5 font-mono text-xs">
+              {evidenceLeak.hosts.map((row) => (
+                <li key={row.host}>
+                  {row.host} · {row.class} · {row.count}
+                </li>
+              ))}
+            </ul>
+            {evidenceLeak.cspViolations[0] ? (
+              <p className="font-mono text-xs">
+                CSP {evidenceLeak.cspViolations[0].violatedDirective} blocked {evidenceLeak.cspViolations[0].blockedUri}
+              </p>
+            ) : (
+              <p>No CSP violation was recorded.</p>
+            )}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-mist">No leak-audit evidence is published yet.</p>
+        )}
+      </section>
+
+      <section className="panel p-5">
+        <h2 className="text-sm font-semibold">Recorded latency benchmark</h2>
+        {evidenceBench ? (
+          <div className="mt-3 text-sm text-mist">
+            <p>Tunnel setup {evidenceBench.tunnelSetupMs} ms. Warm median and p95 are in docs/evidence/latency-bench.md.</p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="min-w-full text-left font-mono text-xs">
+                <thead className="text-mist">
+                  <tr>
+                    <th className="py-1 pr-3">Flow</th>
+                    <th className="py-1 pr-3">Mixnet warm median</th>
+                    <th className="py-1 pr-3">Mixnet warm p95</th>
+                    <th className="py-1 pr-3">Clearnet warm median</th>
+                    <th className="py-1">Clearnet warm p95</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {evidenceBench.flows.map((flow) => (
+                    <tr key={flow.name} className="border-t border-line/70">
+                      <td className="py-1 pr-3">{flow.name}</td>
+                      <td className="py-1 pr-3">{flow.mixnet.warmMedianMs} ms</td>
+                      <td className="py-1 pr-3">{flow.mixnet.warmP95Ms} ms</td>
+                      <td className="py-1 pr-3">{flow.clearnet.warmMedianMs} ms</td>
+                      <td className="py-1">{flow.clearnet.warmP95Ms} ms</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <LatencyChart
+              flows={evidenceBench.flows.map((flow) => ({
+                name: flow.name,
+                mixnetWarmMedianMs: flow.mixnet.warmMedianMs,
+                clearnetWarmMedianMs: flow.clearnet.warmMedianMs,
+              }))}
+            />
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-mist">No latency evidence is published yet.</p>
+        )}
       </section>
 
       <section className="panel p-5">

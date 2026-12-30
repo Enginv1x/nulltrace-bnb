@@ -15,3 +15,4 @@ contracts/broadcast/
 npm-debug.log*
 web/tsconfig.tsbuildinfo
 proxy/dist/
+docs/evidence/.leak-audit.har.tmp.json

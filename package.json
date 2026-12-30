@@ -17,6 +17,11 @@
     "test": "npm test -w proxy",
     "test:contracts": "cd contracts && forge test -vvv",
     "build": "npm run build -w web",
-    "dev": "npm run dev -w web"
+    "dev": "npm run dev -w web",
+    "leak-audit": "node scripts/leak-audit.mjs",
+    "latency-bench": "node scripts/latency-bench.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.49.1"
   }
 }

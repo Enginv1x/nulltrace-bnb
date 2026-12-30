@@ -1,0 +1,42 @@
+{
+  "recordedAt": "2026-12-30T07:23:29.508Z",
+  "target": "http://127.0.0.1:3000",
+  "bscRpcRequests": 0,
+  "hosts": [
+    {
+      "host": "",
+      "class": "other",
+      "count": 1
+    },
+    {
+      "host": "127.0.0.1:3000",
+      "class": "own origin",
+      "count": 25
+    },
+    {
+      "host": "exit-node.finland-1.nym.cat:9001",
+      "class": "Nym bootstrap/gateway",
+      "count": 2
+    },
+    {
+      "host": "validator.nymtech.net",
+      "class": "Nym bootstrap/gateway",
+      "count": 7
+    }
+  ],
+  "cspViolations": [
+    {
+      "blockedUri": "https://bsc-testnet-rpc.publicnode.com/",
+      "violatedDirective": "connect-src",
+      "originalPolicy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' https://validator.nymtech.net https://api.ipify.org http://127.0.0.1:8545 http://localhost:8545 wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      "timestamp": "2026-12-30T07:23:27.854Z"
+    },
+    {
+      "blockedUri": "https://bsc-testnet-rpc.publicnode.com/",
+      "violatedDirective": "connect-src",
+      "originalPolicy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' https://validator.nymtech.net https://api.ipify.org http://127.0.0.1:8545 http://localhost:8545 wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      "timestamp": "2026-12-30T07:23:27.612Z"
+    }
+  ],
+  "injectBlocked": true
+}
