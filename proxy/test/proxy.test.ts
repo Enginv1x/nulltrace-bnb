@@ -114,6 +114,10 @@ test("HTTP proxy forwards POST bodies and logs latency", async () => {
   assert.equal(memory.entries[0]?.method, "eth_gasPrice");
   assert.equal(typeof memory.entries[0]?.latencyMs, "number");
 
+  const health = await fetch(`http://127.0.0.1:${address.port}/health`);
+  const healthBody = await health.json();
+  assert.equal(healthBody.rpcRequests, 1);
+
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
 });
 
@@ -134,6 +138,7 @@ test("HTTP proxy health endpoint reports fail-closed mode", async () => {
   assert.equal(body.ok, true);
   assert.equal(body.failClosed, true);
   assert.equal(body.tunnel.state, "ready");
+  assert.equal(body.rpcRequests, 0);
 
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
 });

@@ -12,6 +12,7 @@ export interface ProxyServerOptions extends ForwarderOptions {
 
 export function createProxyServer(options: ProxyServerOptions): http.Server {
   const host = options.host ?? DEFAULT_HOST;
+  let rpcRequests = 0;
 
   return http.createServer(async (req, res) => {
     setCors(res);
@@ -32,6 +33,7 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
           rpc: options.rpcUrl,
           tunnel: state,
           failClosed: true,
+          rpcRequests,
         }),
       );
       return;
@@ -48,6 +50,7 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     const rawBody = Buffer.concat(chunks).toString("utf8");
+    rpcRequests += 1;
 
     try {
       const result = await forwardJsonRpc(rawBody, options);
