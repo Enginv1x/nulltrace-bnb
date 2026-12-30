@@ -106,9 +106,9 @@ export default function ConsolePage() {
   }
 
   return (
-    <div className="flex flex-col gap-3 xl:h-[calc(100vh-5.75rem)]">
-      <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[280px_minmax(0,1fr)_minmax(0,332px)] xl:items-start">
-        <div className="space-y-3">
+    <div className="flex flex-col gap-3 xl:h-[calc(100vh-5.75rem)] xl:overflow-hidden">
+      <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[280px_minmax(0,1fr)_minmax(0,332px)] xl:grid-rows-[minmax(0,1fr)] xl:items-stretch">
+        <div className="flex min-h-0 flex-col gap-3 xl:h-full">
           <aside className="panel">
             <div className="border-b border-line px-4 py-2 font-mono text-[11px] uppercase tracking-wide text-mist">Live status</div>
             <Row label="State" value={failed ? "Tunnel failed" : connecting ? "Connecting" : "Protected via Nym"} dot={failed ? "bg-leak" : connecting ? "bg-amber" : "bg-mix"} />
@@ -116,7 +116,7 @@ export default function ConsolePage() {
             <Row label="Transport" value="Nym mixnet" />
             <Row label="Route" value="entry, 3 mix layers, exit" nowrap />
           </aside>
-          <aside className="panel">
+          <aside className="panel xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
             <div className="border-b border-line px-4 py-2 font-mono text-[11px] uppercase tracking-wide text-mist">Exit node</div>
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 font-mono text-xs">
               <span className="text-mist">Identity</span>
@@ -137,7 +137,7 @@ export default function ConsolePage() {
           </aside>
         </div>
 
-        <section className="panel flex flex-col">
+        <section className="panel flex min-h-0 flex-col xl:h-full">
           <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-line px-3 py-2 font-mono text-[11px] text-mist">
             <span>You</span>
             <span className="text-amber">Request route</span>
@@ -150,7 +150,7 @@ export default function ConsolePage() {
           </div>
         </section>
 
-        <aside className="panel flex min-w-0 max-h-[640px] min-h-0 flex-col xl:max-h-none">
+        <aside className="panel flex min-h-0 min-w-0 max-h-[640px] flex-col overflow-hidden xl:h-full xl:max-h-none">
           <div className="flex flex-col gap-2 border-b border-line px-3 py-2">
             <div className="font-mono text-[11px] uppercase tracking-wide text-mist">Live request feed</div>
             <div className="flex flex-wrap items-center gap-2">
@@ -162,7 +162,7 @@ export default function ConsolePage() {
               </button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {flows.length === 0 ? (
               <p className="px-3 py-4 text-sm text-mist">Waiting for the first observed request.</p>
             ) : (
@@ -207,7 +207,7 @@ export default function ConsolePage() {
         </section>
       ) : null}
 
-      <section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-5">
         <Stat label="Flows covered" value={String(stats.flowsCovered)} note="distinct mixnet RPC methods" />
         <Stat label="Direct leaks" value={String(stats.directLeaks)} note="browser-direct BSC RPC" />
         <Stat
