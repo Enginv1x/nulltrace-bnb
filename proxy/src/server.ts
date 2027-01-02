@@ -6,6 +6,7 @@ import { ClearnetLeakError, guardedDirectFetch } from "./leak-guard.js";
 import { answerLocalJsonRpc } from "./local-rpc.js";
 import { formatFlowLog, type LogSink } from "./logger.js";
 import { recentRpcRequests, recordRpcPayload, sawMarker } from "./request-log.js";
+import { lastSuccessAgeMs, noteMixnetStart, noteMixnetSuccess, noteMixnetTimeout, reportedTunnelState } from "./watchdog.js";
 import type { FlowLogEntry } from "./types.js";
 
 export interface ProxyServerOptions extends ForwarderOptions {
@@ -27,12 +28,14 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
     }
 
     if (req.method === "GET" && (req.url === "/health" || req.url === "/" || req.url?.startsWith("/health?"))) {
-      const state = await readTunnelStateSoon(options.getTunnelState);
+      const mixState = await readTunnelStateSoon(options.getTunnelState);
+      const tunnel = reportedTunnelState(mixState.state);
       const marker = markerFromUrl(req.url);
       const summary: Record<string, unknown> = {
         ok: true,
-        tunnel: state.state,
-        reconnecting: state.state !== "ready",
+        tunnel,
+        reconnecting: tunnel !== "ready",
+        lastSuccessAgeMs: lastSuccessAgeMs(),
         rpcRequests,
       };
       if (marker) summary.sawMarker = sawMarker(marker);
@@ -70,11 +73,15 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
       return;
     }
 
+    noteMixnetStart();
     try {
       const result = await forwardJsonRpc(rawBody, options);
+      if (result.status >= 500) noteMixnetTimeout();
+      else noteMixnetSuccess();
       res.writeHead(result.status, { "content-type": result.contentType });
       res.end(result.body);
     } catch (err) {
+      noteMixnetTimeout();
       const message = err instanceof Error ? err.message : "proxy error";
       res.writeHead(502, { "content-type": "application/json" });
       res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }));

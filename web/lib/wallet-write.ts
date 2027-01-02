@@ -17,7 +17,7 @@ import { bscTestnet } from "viem/chains";
 import { PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
 import { recordFlow } from "./flow-log";
 import { mixnetFetch } from "./mix-rpc";
-import { confirmWalletUsesProxy, proxyRefusalMessage, switchToBscTestnet } from "./proxy-rpc";
+import { confirmWalletUsesProxy, probeLocalProxyWait, proxyRefusalMessage, switchToBscTestnet, tunnelNeedsReconnect } from "./proxy-rpc";
 import { isUnauthorized, isUserRejected, walletErrorMessage } from "./wallet-error";
 
 export const mixnetPublicClient = createPublicClient({
@@ -207,6 +207,11 @@ async function sendAuthorizedContractTx(
   onStatus?: (message: string) => void,
 ): Promise<Hash> {
   await ensureBscTestnet();
+  const health = await probeLocalProxyWait();
+  if (!health.reachable) throw new Error(proxyRefusalMessage("unreachable"));
+  if (health.reconnecting || tunnelNeedsReconnect(health.tunnelState)) {
+    throw new Error(proxyRefusalMessage("tunnel-down"));
+  }
   const wallet = getInjectedWalletClient();
   if (!wallet) throw new Error("Connect an injected wallet first");
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { encodeFunctionData, formatUnits, parseUnits, zeroAddress, type Address, type Hash } from "viem";
 import { useAccount, useConnect, useDisconnect } from "wagmi";
 import { injected } from "wagmi";
@@ -52,6 +52,7 @@ export default function VaultPage() {
   const [native, setNative] = useState(false);
   const [needsReconnect, setNeedsReconnect] = useState(false);
   const [retryAction, setRetryAction] = useState<null | (() => Promise<void>)>(null);
+  const activeRun = useRef(0);
 
   const deployed = isDeployed();
 
@@ -173,15 +174,36 @@ export default function VaultPage() {
   }
 
   async function run(label: string, fn: () => Promise<void>) {
+    const runId = Date.now();
+    activeRun.current = runId;
     setBusy(label);
     setError(null);
     setTxHashes([]);
     setNeedsReconnect(false);
     setRetryAction(null);
+    let promptSeen = false;
+    const ethereum = window.ethereum;
+    const originalRequest = ethereum?.request.bind(ethereum);
+    if (ethereum && originalRequest) {
+      ethereum.request = async (args) => {
+        if (/^(eth_sendTransaction|eth_signTransaction|eth_sign|personal_sign|wallet_)/.test(args.method)) {
+          promptSeen = true;
+        }
+        return originalRequest(args);
+      };
+    }
+    const promptTimer = window.setTimeout(() => {
+      if (activeRun.current !== runId || promptSeen) return;
+      setBusy(null);
+      setError("The wallet prompt has not appeared. Retry.");
+      setRetryAction(() => () => run(label, fn));
+    }, 15_000);
     try {
       await fn();
+      if (activeRun.current !== runId) return;
       await refresh();
     } catch (err) {
+      if (activeRun.current !== runId) return;
       if (err instanceof BroadcastRetryError) {
         setError(err.message);
         if (err.retrySafe) setRetryAction(() => () => run(label, fn));
@@ -191,7 +213,9 @@ export default function VaultPage() {
         if (/not authorized|Reconnect the wallet/i.test(message)) setNeedsReconnect(true);
       }
     } finally {
-      setBusy(null);
+      window.clearTimeout(promptTimer);
+      if (ethereum && originalRequest) ethereum.request = originalRequest;
+      if (activeRun.current === runId) setBusy(null);
     }
   }
 

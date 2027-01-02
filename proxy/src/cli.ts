@@ -6,6 +6,7 @@ import { nextBackoffMs, tunnelShouldRestart } from "./reconnect.js";
 import { createProxyServer } from "./server.js";
 import { runSelfTest } from "./self-test.js";
 import { ensureMixTunnel, mixFetch, readTunnelState, shutdownTunnel } from "./tunnel.js";
+import { reportedTunnelState } from "./watchdog.js";
 
 interface CliOptions {
   port: number;
@@ -105,7 +106,8 @@ async function main(): Promise<void> {
 
   const watch = watchTunnel(async () => {
     const state = await readTunnelState().catch(() => ({ state: "failed" as const }));
-    if (!tunnelShouldRestart(state.state)) return;
+    const reported = reportedTunnelState(state.state);
+    if (!tunnelShouldRestart(state.state) && reported !== "degraded") return;
     process.stderr.write(`NullTrace proxy tunnel ${state.state}; exiting so the supervisor can restart the worker.\n`);
     server.close();
     await shutdownTunnel().catch(() => undefined);

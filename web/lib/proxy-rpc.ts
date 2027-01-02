@@ -152,6 +152,10 @@ export async function confirmWalletUsesProxy(): Promise<{ ok: true } | { ok: fal
     const seen = await proxySawMarker(marker);
     if (seen === "unreachable") return { ok: false, reason: "unreachable" };
     if (seen === "seen") return { ok: true };
+    const current = await probeLocalProxy();
+    if (current.reachable && (current.reconnecting || tunnelNeedsReconnect(current.tunnelState))) {
+      return { ok: false, reason: "tunnel-down" };
+    }
     await sleep(MARKER_POLL_MS);
   }
   const latest = await probeLocalProxyWait();
@@ -185,7 +189,7 @@ export function describeWritePath(input: {
   if (input.proxyReachable && input.tunnelReconnecting) {
     return {
       kind: "unavailable",
-      label: "Reconnecting to the mixnet. Writes stay blocked until the proxy tunnel is ready.",
+      label: "The mixnet is slow. Reconnecting, this can take up to 30 seconds.",
       proxyReachable: true,
       walletUsesProxy: input.walletUsesProxy,
     };

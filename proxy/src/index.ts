@@ -6,5 +6,6 @@ export { parseJsonRpcPayload, extractMethods } from "./jsonrpc.js";
 export { answerLocalJsonRpc } from "./local-rpc.js";
 export { recentRpcRequests, recordRpcPayload, sawMarker } from "./request-log.js";
 export { allowedCorsOrigin } from "./cors.js";
+export { reportedTunnelState, resetWatchdog } from "./watchdog.js";
 export { ensureMixTunnel, mixFetch, readTunnelState } from "./tunnel.js";
 export { runSelfTest } from "./self-test.js";

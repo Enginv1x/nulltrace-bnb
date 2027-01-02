@@ -4,5 +4,5 @@ export function nextBackoffMs(attempt: number): number {
 }
 
 export function tunnelShouldRestart(state: string | undefined): boolean {
-  return state === "failed" || state === "shutdown";
+  return state === "failed" || state === "shutdown" || state === "degraded";
 }
