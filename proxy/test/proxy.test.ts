@@ -174,6 +174,18 @@ test("HTTP proxy preflight allows the live origin and private network access", a
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://nulltrace-bnb.vercel.app");
   assert.equal(allowed.headers.get("access-control-allow-private-network"), "true");
 
+  const privacy = await fetch(`http://127.0.0.1:${address.port}/health`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://nulltrace-privacy.vercel.app",
+      "access-control-request-method": "GET",
+      "access-control-request-private-network": "true",
+    },
+  });
+  assert.equal(privacy.status, 204);
+  assert.equal(privacy.headers.get("access-control-allow-origin"), "https://nulltrace-privacy.vercel.app");
+  assert.equal(privacy.headers.get("access-control-allow-private-network"), "true");
+
   const local = await fetch(`http://127.0.0.1:${address.port}/health`, {
     method: "OPTIONS",
     headers: { origin: "http://localhost:3000", "access-control-request-private-network": "true" },
