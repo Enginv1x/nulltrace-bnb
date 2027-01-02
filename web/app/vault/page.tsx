@@ -10,7 +10,13 @@ import { useWritePath } from "@/hooks/useWritePath";
 import { STATUS_LABEL, mockUsdtAbi, vaultAbi } from "@/lib/abis";
 import { DEPLOYMENT, isDeployed } from "@/lib/deployment";
 import { walletErrorMessage } from "@/lib/wallet-error";
-import { hasInjectedWallet, mixnetPublicClient, sendMixnetContractTx } from "@/lib/wallet-write";
+import {
+  BroadcastRetryError,
+  hasInjectedWallet,
+  mixnetPublicClient,
+  requestWalletPermission,
+  sendMixnetContractTx,
+} from "@/lib/wallet-write";
 
 type InvoiceView = {
   id: bigint;
@@ -44,6 +50,8 @@ export default function VaultPage() {
   const [amount, setAmount] = useState("25");
   const [memo, setMemo] = useState("ISP bandwidth invoice");
   const [native, setNative] = useState(false);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
+  const [retryAction, setRetryAction] = useState<null | (() => Promise<void>)>(null);
 
   const deployed = isDeployed();
 
@@ -168,18 +176,38 @@ export default function VaultPage() {
     setBusy(label);
     setError(null);
     setTxHashes([]);
+    setNeedsReconnect(false);
+    setRetryAction(null);
     try {
       await fn();
       await refresh();
     } catch (err) {
-      setError(walletErrorMessage(err));
+      if (err instanceof BroadcastRetryError) {
+        setError(err.message);
+        if (err.retrySafe) setRetryAction(() => () => run(label, fn));
+      } else {
+        const message = walletErrorMessage(err);
+        setError(message);
+        if (/not authorized|Reconnect the wallet/i.test(message)) setNeedsReconnect(true);
+      }
     } finally {
       setBusy(null);
     }
   }
 
+  async function reconnectWallet() {
+    setError(null);
+    try {
+      await requestWalletPermission();
+      setNeedsReconnect(false);
+    } catch (err) {
+      setError(walletErrorMessage(err));
+      setNeedsReconnect(true);
+    }
+  }
+
   async function writeTx(opts: { account: Address; to: Address; data: `0x${string}`; value?: bigint }) {
-    const hash = await sendMixnetContractTx(opts);
+    const hash = await sendMixnetContractTx(opts, (message) => setBusy(message));
     setTxHashes((current) => [...current, hash]);
     return hash;
   }
@@ -240,6 +268,16 @@ export default function VaultPage() {
           </div>
         ) : null}
         {error ? <div className="mt-4 rounded-lg border border-leak/40 bg-leak/10 px-3 py-2 text-sm text-leak">{error}</div> : null}
+        {needsReconnect ? (
+          <button className="btn-mix mt-3" onClick={() => void reconnectWallet()}>
+            Reconnect wallet
+          </button>
+        ) : null}
+        {retryAction ? (
+          <button className="btn-ghost mt-3" onClick={() => void retryAction()}>
+            Retry
+          </button>
+        ) : null}
         {busy ? <div className="mt-4 font-mono text-xs text-cyan">{busy}…</div> : null}
         {txHashes.length > 0 ? (
           <div className="mt-4 space-y-1 text-sm">
@@ -356,12 +394,22 @@ export default function VaultPage() {
                       void run("Pay invoice", async () => {
                         if (!address) return;
                         if (inv.token !== zeroAddress) {
-                          const approve = encodeFunctionData({
+                          const allowance = await mixnetPublicClient.readContract({
+                            address: DEPLOYMENT.mockUsdt,
                             abi: mockUsdtAbi,
-                            functionName: "approve",
-                            args: [DEPLOYMENT.nullTraceVault, inv.amount],
+                            functionName: "allowance",
+                            args: [address, DEPLOYMENT.nullTraceVault],
                           });
-                          await writeTx({ account: address, to: DEPLOYMENT.mockUsdt, data: approve });
+                          if (allowance < inv.amount) {
+                            setBusy(`Step 1 of 2: allow the vault to take ${formatUnits(inv.amount, 6)} tUSDT`);
+                            const approve = encodeFunctionData({
+                              abi: mockUsdtAbi,
+                              functionName: "approve",
+                              args: [DEPLOYMENT.nullTraceVault, inv.amount],
+                            });
+                            await writeTx({ account: address, to: DEPLOYMENT.mockUsdt, data: approve });
+                            setBusy("Step 2 of 2: pay");
+                          }
                         }
                         const data = encodeFunctionData({
                           abi: vaultAbi,

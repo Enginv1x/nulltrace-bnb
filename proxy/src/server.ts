@@ -27,20 +27,23 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
     }
 
     if (req.method === "GET" && (req.url === "/health" || req.url === "/" || req.url?.startsWith("/health?"))) {
-      const state = await options.getTunnelState().catch(() => ({ state: "unknown" as const }));
+      const state = await readTunnelStateSoon(options.getTunnelState);
       const marker = markerFromUrl(req.url);
+      const summary: Record<string, unknown> = {
+        ok: true,
+        tunnel: state.state,
+        reconnecting: state.state !== "ready",
+        rpcRequests,
+      };
+      if (marker) summary.sawMarker = sawMarker(marker);
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
-          ok: true,
+          ...summary,
           service: "nulltrace-proxy",
           rpc: options.rpcUrl,
-          tunnel: state,
-          reconnecting: state.state !== "ready",
           failClosed: true,
-          rpcRequests,
-          recent: recentRpcRequests(),
-          sawMarker: marker ? sawMarker(marker) : null,
+          recent: recentRpcRequests(20),
         }),
       );
       return;
@@ -121,6 +124,22 @@ function setCors(req: http.IncomingMessage, res: http.ServerResponse): void {
   res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
   if (req.method === "OPTIONS" || req.headers["access-control-request-private-network"] === "true") {
     res.setHeader("access-control-allow-private-network", "true");
+  }
+}
+
+async function readTunnelStateSoon(
+  getTunnelState: ProxyServerOptions["getTunnelState"],
+): Promise<{ state: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      getTunnelState().catch(() => ({ state: "unknown" })),
+      new Promise<{ state: string }>((resolve) => {
+        timer = setTimeout(() => resolve({ state: "connecting" }), 400);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

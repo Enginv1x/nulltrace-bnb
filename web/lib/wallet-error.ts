@@ -10,6 +10,10 @@ export function walletErrorCode(err: unknown): number | undefined {
 }
 
 export function walletErrorMessage(err: unknown): string {
+  return redactSignedTransaction(walletErrorMessageRaw(err));
+}
+
+function walletErrorMessageRaw(err: unknown): string {
   const code = walletErrorCode(err);
   if (code === 4001) return "The wallet rejected the request.";
   if (code === 4100) return "The wallet has not authorized this request.";
@@ -40,6 +44,10 @@ export function isUserRejected(err: unknown): boolean {
   if (code === 4001) return true;
   const message = readMessage(err);
   return Boolean(message && /user rejected|rejected the request|denied/i.test(message));
+}
+
+function redactSignedTransaction(message: string): string {
+  return message.replace(/0x[0-9a-fA-F]{80,}/g, "[signed transaction omitted]");
 }
 
 function readMessage(err: unknown): string | null {

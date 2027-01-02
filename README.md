@@ -114,7 +114,8 @@ export PRIVATE_KEY=0x...   # testnet key only; never commit it
 - The proxy answers `eth_chainId` and `net_version` locally. Those two replies are fixed chain 97 values, not mixnet reads. Every other method still goes through the mixnet and fail-closes if the tunnel is down.
 - `@nymproject/mix-tunnel` documents `setupMixTunnel` as a process singleton, and `disconnectMixTunnel` leaves the WASM unusable until reload. The proxy CLI therefore supervises a worker process. If the tunnel enters `failed` or `shutdown`, the worker exits and the supervisor starts a new worker with backoff. `/health` reports the tunnel state, and the page shows reconnecting to the mixnet while that state is not ready. Requests stay fail-closed during the gap.
 - A refused write says whether the proxy did not answer, the mixnet tunnel is down, or the proxy never saw the wallet marker.
-- After a chain or RPC change, MetaMask can return unauthorized (4100) on the first write. The vault asks for accounts once and retries that write. If MetaMask still refuses, the page says to reconnect the wallet.
+- After a chain or RPC change, MetaMask can return unauthorized (4100) on the first write. The vault calls `wallet_requestPermissions` so MetaMask shows the permission prompt, re-reads the accounts, and retries that write once. If MetaMask still refuses, the page shows Reconnect wallet.
+- If a broadcast returns `txpool is full`, `already known`, or `replacement transaction underpriced`, the vault waits for the receipt instead of printing the signed transaction. A retry is offered only when no receipt appears and the nonce has not advanced.
 - mixFetch requests do not appear in a browser HAR. The leak audit HAR therefore shows bootstrap and origin traffic, not the mixnet hops themselves.
 - NullTrace hides network identity. Addresses, amounts, and invoice memos remain visible on chain.
 - Mainnet is out of scope. The app and deploy scripts abort on chain id 56.

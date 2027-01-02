@@ -138,9 +138,13 @@ test("HTTP proxy records an uncacheable marker and reports it on health", async 
   assert.equal(sawMarker(marker), true);
 
   const health = await fetch(`http://127.0.0.1:${address.port}/health?marker=${marker}`);
-  const body = await health.json();
+  const healthText = await health.text();
+  const body = JSON.parse(healthText);
   assert.equal(body.sawMarker, true);
   assert.equal(body.recent.some((entry: { marker: string | null }) => entry.marker === marker), true);
+  assert.ok(healthText.indexOf('"ok"') < healthText.indexOf('"recent"'));
+  assert.ok(healthText.indexOf('"sawMarker"') < healthText.indexOf('"recent"'));
+  assert.ok(body.recent.length <= 20);
 
   const missed = await fetch(
     `http://127.0.0.1:${address.port}/health?marker=0x2222222222222222222222222222222222222222`,
@@ -253,7 +257,7 @@ test("HTTP proxy health endpoint reports fail-closed mode", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.failClosed, true);
-  assert.equal(body.tunnel.state, "ready");
+  assert.equal(body.tunnel, "ready");
   assert.equal(body.reconnecting, false);
   assert.equal(body.rpcRequests, 0);
 

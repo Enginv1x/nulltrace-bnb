@@ -32,8 +32,8 @@ export function recordRpcPayload(rawBody: string, now = Date.now()): void {
   if (seen.length > MAX_SEEN) seen.splice(0, seen.length - MAX_SEEN);
 }
 
-export function recentRpcRequests(): SeenRpcRequest[] {
-  return seen.map((entry) => ({ ...entry }));
+export function recentRpcRequests(limit = 20): SeenRpcRequest[] {
+  return seen.slice(-limit).map((entry) => ({ ...entry }));
 }
 
 export function sawMarker(marker: string): boolean {

@@ -31,13 +31,13 @@ type HealthBody = {
   ok?: boolean;
   failClosed?: boolean;
   rpcRequests?: number;
-  tunnel?: { state?: string };
+  tunnel?: string | { state?: string };
   reconnecting?: boolean;
   sawMarker?: boolean | null;
   recent?: Array<{ marker?: string | null; params?: unknown }>;
 };
 
-const HEALTH_TIMEOUT_MS = 2500;
+const HEALTH_TIMEOUT_MS = 10_000;
 const MARKER_WAIT_MS = 10_000;
 const MARKER_POLL_MS = 400;
 
@@ -81,8 +81,10 @@ export async function probeLocalProxy(): Promise<ProxyHealth> {
     ok: Boolean(body.ok),
     failClosed: Boolean(body.failClosed),
     rpcRequests: typeof body.rpcRequests === "number" ? body.rpcRequests : 0,
-    tunnelState: body.tunnel?.state ?? null,
-    reconnecting: Boolean(body.reconnecting) || tunnelNeedsReconnect(body.tunnel?.state),
+    tunnelState: typeof body.tunnel === "string" ? body.tunnel : (body.tunnel?.state ?? null),
+    reconnecting:
+      Boolean(body.reconnecting) ||
+      tunnelNeedsReconnect(typeof body.tunnel === "string" ? body.tunnel : body.tunnel?.state),
     timedOut: false,
   };
 }
