@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addProxyNetwork,
   confirmWalletUsesProxy,
   describeWritePath,
-  probeLocalProxy,
+  probeLocalProxyWait,
   proxyRefusalMessage,
   switchToBscTestnet,
   type WritePath,
@@ -21,9 +21,15 @@ export function useWritePath(walletConnected: boolean) {
   const [proxyTimedOut, setProxyTimedOut] = useState(false);
   const [tunnelReconnecting, setTunnelReconnecting] = useState(false);
   const [showRpcStep, setShowRpcStep] = useState(false);
+  const [waitingForPermission, setWaitingForPermission] = useState(false);
+  const probing = useRef(false);
 
   const refresh = useCallback(async () => {
-    const health = await probeLocalProxy();
+    if (probing.current) return;
+    probing.current = true;
+    try {
+    const health = await probeLocalProxyWait(() => setWaitingForPermission(true));
+    setWaitingForPermission(false);
     setProxyTimedOut(health.timedOut);
     setTunnelReconnecting(health.reachable && health.reconnecting);
     setPath((current) =>
@@ -34,6 +40,9 @@ export function useWritePath(walletConnected: boolean) {
         tunnelReconnecting: health.reachable && health.reconnecting,
       }),
     );
+    } finally {
+      probing.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -50,7 +59,8 @@ export function useWritePath(walletConnected: boolean) {
     try {
       await addProxyNetwork();
       const confirmed = walletConnected ? await confirmWalletUsesProxy() : null;
-      const health = await probeLocalProxy();
+      const health = await probeLocalProxyWait(() => setWaitingForPermission(true));
+      setWaitingForPermission(false);
       setProxyTimedOut(health.timedOut);
       setTunnelReconnecting(health.reachable && health.reconnecting);
       setPath(
@@ -83,5 +93,16 @@ export function useWritePath(walletConnected: boolean) {
     }
   }, []);
 
-  return { path, busy, error, proxyTimedOut, tunnelReconnecting, showRpcStep, refresh, enableProxyNetwork, switchChain };
+  return {
+    path,
+    busy,
+    error,
+    proxyTimedOut,
+    tunnelReconnecting,
+    showRpcStep,
+    waitingForPermission,
+    refresh,
+    enableProxyNetwork,
+    switchChain,
+  };
 }

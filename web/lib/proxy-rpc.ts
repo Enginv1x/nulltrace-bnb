@@ -1,5 +1,6 @@
 import { LOCAL_PROXY_HEALTH, LOCAL_PROXY_RPC } from "./constants";
 import { proxyFetchInit } from "./proxy-fetch";
+import { shouldKeepWaitingForProxy } from "./proxy-wait";
 import { markerSeen, randomMarkerAddress } from "./proxy-marker";
 import { proxyRefusalMessage, tunnelNeedsReconnect, type ProxyRefusal } from "./proxy-refusal";
 import { walletErrorCode, walletErrorMessage } from "./wallet-error";
@@ -53,7 +54,21 @@ const EMPTY_HEALTH: ProxyHealth = {
 export const LOCAL_NETWORK_NOTE =
   "Chrome can block this page from reaching 127.0.0.1 until you allow loopback access. If a prompt appears, allow it, then reload. Start the local proxy first if it is not running.";
 
+export const PERMISSION_WAIT_NOTE = "Waiting for Chrome's local network permission";
+
 export const PROXY_RPC_NEXT_STEP = "Set this network's RPC to http://127.0.0.1:8545";
+
+export async function probeLocalProxyWait(onWaiting?: () => void): Promise<ProxyHealth> {
+  const started = Date.now();
+  let health = await probeLocalProxy();
+  if (!shouldKeepWaitingForProxy({ ...health, elapsedMs: Date.now() - started })) return health;
+  onWaiting?.();
+  while (shouldKeepWaitingForProxy({ ...health, elapsedMs: Date.now() - started })) {
+    await waitForFocusOrDelay();
+    health = await probeLocalProxy();
+  }
+  return health;
+}
 
 export async function probeLocalProxy(): Promise<ProxyHealth> {
   const result = await fetchHealth(LOCAL_PROXY_HEALTH);
@@ -113,7 +128,7 @@ export async function addProxyNetwork(): Promise<void> {
 
 export async function confirmWalletUsesProxy(): Promise<{ ok: true } | { ok: false; reason: ProxyRefusal }> {
   if (!window.ethereum) return { ok: false, reason: "marker-missing" };
-  const health = await probeLocalProxy();
+  const health = await probeLocalProxyWait();
   if (!health.reachable) return { ok: false, reason: "unreachable" };
   if (health.reconnecting || tunnelNeedsReconnect(health.tunnelState)) {
     return { ok: false, reason: "tunnel-down" };
@@ -125,7 +140,8 @@ export async function confirmWalletUsesProxy(): Promise<{ ok: true } | { ok: fal
       method: "eth_getTransactionCount",
       params: [marker, "latest"],
     });
-  } catch {
+  } catch (err) {
+    if (walletErrorCode(err) === 4100) throw err;
     // The wallet may reject the read after the proxy already saw it, or never send it.
   }
 
@@ -136,7 +152,7 @@ export async function confirmWalletUsesProxy(): Promise<{ ok: true } | { ok: fal
     if (seen === "seen") return { ok: true };
     await sleep(MARKER_POLL_MS);
   }
-  const latest = await probeLocalProxy();
+  const latest = await probeLocalProxyWait();
   if (!latest.reachable) return { ok: false, reason: "unreachable" };
   if (latest.reconnecting || tunnelNeedsReconnect(latest.tunnelState)) return { ok: false, reason: "tunnel-down" };
   return { ok: false, reason: "marker-missing" };
@@ -231,4 +247,21 @@ async function fetchHealth(url: string): Promise<{ ok: true; body: HealthBody } 
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function waitForFocusOrDelay(): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", finish);
+      document.removeEventListener("visibilitychange", onVisible);
+      resolve();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") finish();
+    };
+    const timer = window.setTimeout(finish, 1000);
+    window.addEventListener("focus", finish);
+    document.addEventListener("visibilitychange", onVisible);
+  });
 }

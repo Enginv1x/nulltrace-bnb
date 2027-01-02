@@ -1,16 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LOCAL_NETWORK_NOTE, probeLocalProxy, type ProxyHealth } from "@/lib/proxy-rpc";
+import { LOCAL_NETWORK_NOTE, PERMISSION_WAIT_NOTE, probeLocalProxyWait, type ProxyHealth } from "@/lib/proxy-rpc";
 
 export default function ProxyGuidePage() {
   const [health, setHealth] = useState<ProxyHealth | null>(null);
+  const [waitingForPermission, setWaitingForPermission] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    let probing = false;
     async function refresh() {
-      const next = await probeLocalProxy();
-      if (!cancelled) setHealth(next);
+      if (probing) return;
+      probing = true;
+      try {
+        const next = await probeLocalProxyWait(() => {
+          if (!cancelled) setWaitingForPermission(true);
+        });
+        if (!cancelled) {
+          setWaitingForPermission(false);
+          setHealth(next);
+        }
+      } finally {
+        probing = false;
+      }
     }
     void refresh();
     const timer = window.setInterval(() => {
@@ -37,7 +50,10 @@ export default function ProxyGuidePage() {
               : `Proxy reachable. Tunnel ${health.tunnelState ?? "unknown"}. JSON-RPC requests ${health.rpcRequests}.`
             : "Proxy not reachable at http://127.0.0.1:8545."}
         </p>
-        {health && !health.reachable ? <p className="mt-2 text-sm text-mist">{LOCAL_NETWORK_NOTE}</p> : null}
+        {waitingForPermission ? <p className="mt-2 text-sm text-mist">{PERMISSION_WAIT_NOTE}</p> : null}
+        {health && !health.reachable && !waitingForPermission ? (
+          <p className="mt-2 text-sm text-mist">{LOCAL_NETWORK_NOTE}</p>
+        ) : null}
       </section>
 
       <section className="panel p-5">

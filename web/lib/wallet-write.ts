@@ -12,7 +12,7 @@ import { PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
 import { recordFlow } from "./flow-log";
 import { mixnetFetch } from "./mix-rpc";
 import { confirmWalletUsesProxy, proxyRefusalMessage, switchToBscTestnet } from "./proxy-rpc";
-import { isUserRejected, walletErrorMessage } from "./wallet-error";
+import { isUnauthorized, isUserRejected, walletErrorMessage } from "./wallet-error";
 
 export const mixnetPublicClient = createPublicClient({
   chain: bscTestnet,
@@ -90,6 +90,7 @@ async function sendViaWalletRpc(opts: {
     });
     return hash;
   } catch (sendErr) {
+    if (isUnauthorized(sendErr)) throw sendErr;
     if (isUserRejected(sendErr)) {
       throw new Error("Wallet rejected the transaction.");
     }
@@ -98,6 +99,32 @@ async function sendViaWalletRpc(opts: {
 }
 
 export async function sendMixnetContractTx(opts: {
+  account: Address;
+  to: Address;
+  data: `0x${string}`;
+  value?: bigint;
+}): Promise<Hash> {
+  try {
+    return await sendAuthorizedContractTx(opts);
+  } catch (err) {
+    if (!isUnauthorized(err)) throw err;
+    try {
+      await window.ethereum?.request({ method: "eth_requestAccounts" });
+    } catch (authErr) {
+      throw new Error(walletErrorMessage(authErr));
+    }
+    try {
+      return await sendAuthorizedContractTx(opts);
+    } catch (retryErr) {
+      if (isUnauthorized(retryErr)) {
+        throw new Error("MetaMask has not authorized this site. Reconnect the wallet and retry.");
+      }
+      throw retryErr;
+    }
+  }
+}
+
+async function sendAuthorizedContractTx(opts: {
   account: Address;
   to: Address;
   data: `0x${string}`;
@@ -139,6 +166,7 @@ export async function sendMixnetContractTx(opts: {
     });
     return hash;
   } catch (err) {
+    if (isUnauthorized(err)) throw err;
     if (isUserRejected(err)) {
       throw new Error("Wallet rejected the signature request.");
     }
@@ -158,6 +186,8 @@ declare global {
   interface Window {
     ethereum?: {
       request: (args: { method: string; params?: unknown }) => Promise<unknown>;
+      on?: (event: string, handler: (...args: unknown[]) => void) => void;
+      removeListener?: (event: string, handler: (...args: unknown[]) => void) => void;
     };
   }
 }

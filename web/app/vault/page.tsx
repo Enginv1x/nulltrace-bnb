@@ -136,6 +136,22 @@ export default function VaultPage() {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    const ethereum = window.ethereum;
+    if (!ethereum?.on || !ethereum.removeListener) return;
+    const reread = () => {
+      void ethereum.request({ method: "eth_accounts" });
+      void ethereum.request({ method: "eth_chainId" });
+      void refresh();
+    };
+    ethereum.on("chainChanged", reread);
+    ethereum.on("accountsChanged", reread);
+    return () => {
+      ethereum.removeListener?.("chainChanged", reread);
+      ethereum.removeListener?.("accountsChanged", reread);
+    };
+  }, [refresh]);
+
   const short = useMemo(() => (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "read-only demo"), [address]);
 
   function connectWallet() {
@@ -199,6 +215,7 @@ export default function VaultPage() {
           tunnelReconnecting={writePath.tunnelReconnecting}
           needsSwitch={Boolean(isConnected && chainId && chainId !== 97)}
           showRpcStep={writePath.showRpcStep && chainId === 97}
+          waitingForPermission={writePath.waitingForPermission}
           onEnableProxy={() => void writePath.enableProxyNetwork()}
           onSwitchChain={() => void writePath.switchChain()}
         />

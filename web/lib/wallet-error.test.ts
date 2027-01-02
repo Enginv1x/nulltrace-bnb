@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { walletErrorMessage } from "./wallet-error";
+import { isUnauthorized, walletErrorMessage } from "./wallet-error";
 
 describe("walletErrorMessage", () => {
   it("turns a MetaMask rejection object into a readable sentence", () => {
@@ -15,5 +15,10 @@ describe("walletErrorMessage", () => {
 
   it("keeps a normal Error message", () => {
     assert.equal(walletErrorMessage(new Error("proxy did not see the marker")), "proxy did not see the marker");
+  });
+
+  it("recognizes MetaMask unauthorized errors", () => {
+    assert.equal(isUnauthorized({ code: 4100, message: "Unauthorized" }), true);
+    assert.equal(walletErrorMessage({ code: 4100 }), "The wallet has not authorized this request.");
   });
 });

@@ -31,6 +31,10 @@ export function walletErrorMessage(err: unknown): string {
   return "The wallet request failed.";
 }
 
+export function isUnauthorized(err: unknown): boolean {
+  return walletErrorCode(err) === 4100;
+}
+
 export function isUserRejected(err: unknown): boolean {
   const code = walletErrorCode(err);
   if (code === 4001) return true;
