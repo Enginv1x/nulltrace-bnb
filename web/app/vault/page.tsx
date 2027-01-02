@@ -9,6 +9,7 @@ import { WritePathNote } from "@/components/WritePathNote";
 import { useWritePath } from "@/hooks/useWritePath";
 import { STATUS_LABEL, mockUsdtAbi, vaultAbi } from "@/lib/abis";
 import { DEPLOYMENT, isDeployed } from "@/lib/deployment";
+import { walletErrorMessage } from "@/lib/wallet-error";
 import { hasInjectedWallet, mixnetPublicClient, sendMixnetContractTx } from "@/lib/wallet-write";
 
 type InvoiceView = {
@@ -125,7 +126,7 @@ export default function VaultPage() {
         setInvoices(loaded.reverse());
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(walletErrorMessage(err));
     } finally {
       setReadsLoading(false);
     }
@@ -155,7 +156,7 @@ export default function VaultPage() {
       await fn();
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(walletErrorMessage(err));
     } finally {
       setBusy(null);
     }
@@ -194,7 +195,10 @@ export default function VaultPage() {
           path={writePath.path}
           busy={writePath.busy}
           error={writePath.error}
+          proxyTimedOut={writePath.proxyTimedOut}
+          needsSwitch={Boolean(isConnected && chainId && chainId !== 97)}
           onEnableProxy={() => void writePath.enableProxyNetwork()}
+          onSwitchChain={() => void writePath.switchChain()}
         />
         {walletMissing ? (
           <div className="mt-4 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">

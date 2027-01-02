@@ -100,7 +100,7 @@ export default function ReportPage() {
         <h2 className="text-2xl font-semibold">1 Flow coverage</h2>
         <p className="mt-2 text-sm text-mist">
           Reads and signed broadcasts from the console go through mixFetch. Wallet broadcasts stay on Nym only when the
-          wallet can sign offline or MetaMask is using the local proxy.
+          wallet can sign offline or the local proxy has confirmed a fresh MetaMask marker.
         </p>
       </section>
 

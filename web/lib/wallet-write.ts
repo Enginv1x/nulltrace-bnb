@@ -11,7 +11,8 @@ import { bscTestnet } from "viem/chains";
 import { PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
 import { recordFlow } from "./flow-log";
 import { mixnetFetch } from "./mix-rpc";
-import { addProxyNetwork, detectWalletUsesProxy, probeLocalProxy } from "./proxy-rpc";
+import { confirmWalletUsesProxy, switchToBscTestnet } from "./proxy-rpc";
+import { isUserRejected, walletErrorMessage } from "./wallet-error";
 
 export const mixnetPublicClient = createPublicClient({
   chain: bscTestnet,
@@ -40,39 +41,15 @@ export async function ensureBscTestnet(): Promise<void> {
     throw new Error("Wallet is on BSC mainnet (56). Switch to BSC Testnet (97).");
   }
   if (chainId !== "0x61") {
-    try {
-      await window.ethereum.request({
-        method: "wallet_switchEthereumChain",
-        params: [{ chainId: "0x61" }],
-      });
-    } catch {
-      await addProxyNetwork();
+    await switchToBscTestnet();
+    const next = (await window.ethereum.request({ method: "eth_chainId" })) as string;
+    if (next === "0x38") {
+      throw new Error("Wallet is on BSC mainnet (56). Switch to BSC Testnet (97).");
+    }
+    if (next !== "0x61") {
+      throw new Error("Wallet is not on BSC Testnet (97).");
     }
   }
-}
-
-function errorCode(err: unknown): number | undefined {
-  let current: unknown = err;
-  for (let i = 0; i < 5 && current && typeof current === "object"; i += 1) {
-    if ("code" in current && typeof (current as { code: unknown }).code === "number") {
-      return (current as { code: number }).code;
-    }
-    current = "cause" in current ? (current as { cause: unknown }).cause : undefined;
-  }
-  return undefined;
-}
-
-function errorText(err: unknown): string {
-  if (err instanceof Error) {
-    const cause = "cause" in err && err.cause instanceof Error ? ` ${err.cause.message}` : "";
-    return `${err.message}${cause}`;
-  }
-  return String(err);
-}
-
-function isUserRejected(err: unknown): boolean {
-  const code = errorCode(err);
-  return code === 4001 || /user rejected|rejected the request|denied transaction/i.test(errorText(err));
 }
 
 async function sendViaWalletRpc(opts: {
@@ -87,19 +64,10 @@ async function sendViaWalletRpc(opts: {
   const wallet = getInjectedWalletClient();
   if (!wallet) throw new Error("Connect an injected wallet first");
 
-  const health = await probeLocalProxy();
-  if (health.reachable) {
-    try {
-      await addProxyNetwork();
-    } catch (err) {
-      if (isUserRejected(err)) throw new Error("Wallet rejected the NullTrace proxy network request.");
-    }
-  }
-
-  const usesProxy = await detectWalletUsesProxy();
+  const usesProxy = await confirmWalletUsesProxy();
   if (!usesProxy) {
     throw new Error(
-      "MetaMask cannot sign offline, and its RPC is not the local NullTrace proxy. Start the proxy, add the NullTrace proxy network, and retry.",
+      "MetaMask cannot sign offline, and the local proxy did not see a fresh wallet request. Point the BSC Testnet RPC at http://127.0.0.1:8545, then retry.",
     );
   }
 
@@ -127,7 +95,7 @@ async function sendViaWalletRpc(opts: {
     if (isUserRejected(sendErr)) {
       throw new Error("Wallet rejected the transaction.");
     }
-    throw new Error(errorText(sendErr));
+    throw new Error(walletErrorMessage(sendErr));
   }
 }
 

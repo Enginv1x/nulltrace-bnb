@@ -1,22 +1,35 @@
 "use client";
 
-import type { WritePath } from "@/lib/proxy-rpc";
+import { LOCAL_NETWORK_NOTE, type WritePath } from "@/lib/proxy-rpc";
 
 export function WritePathNote({
   path,
   busy,
   error,
+  proxyTimedOut,
+  needsSwitch,
   onEnableProxy,
+  onSwitchChain,
 }: {
   path: WritePath;
   busy: boolean;
   error: string | null;
+  proxyTimedOut: boolean;
+  needsSwitch: boolean;
   onEnableProxy: () => void;
+  onSwitchChain: () => void;
 }) {
   return (
     <div className="mt-4 rounded-lg border border-line bg-obsidian/50 px-3 py-2 text-sm text-mist">
       <div>{path.label}</div>
+      {!path.proxyReachable ? <p className="mt-2">{LOCAL_NETWORK_NOTE}</p> : null}
+      {proxyTimedOut ? <p className="mt-2">The proxy health check timed out before 127.0.0.1 answered.</p> : null}
       <div className="mt-2 flex flex-wrap gap-2">
+        {needsSwitch ? (
+          <button className="btn-mix" disabled={busy} onClick={onSwitchChain}>
+            Switch to BSC Testnet
+          </button>
+        ) : null}
         <button className="btn-ghost" disabled={busy || !path.proxyReachable} onClick={onEnableProxy}>
           {busy ? "Requesting…" : "Add NullTrace proxy network"}
         </button>

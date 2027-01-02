@@ -1,8 +1,11 @@
 import http from "node:http";
 import { DEFAULT_HOST } from "./constants.js";
+import { allowedCorsOrigin } from "./cors.js";
 import { forwardJsonRpc, type ForwarderOptions } from "./forwarder.js";
 import { ClearnetLeakError, guardedDirectFetch } from "./leak-guard.js";
+import { answerLocalJsonRpc } from "./local-rpc.js";
 import { formatFlowLog, type LogSink } from "./logger.js";
+import { recentRpcRequests, recordRpcPayload, sawMarker } from "./request-log.js";
 import type { FlowLogEntry } from "./types.js";
 
 export interface ProxyServerOptions extends ForwarderOptions {
@@ -15,7 +18,7 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
   let rpcRequests = 0;
 
   return http.createServer(async (req, res) => {
-    setCors(res);
+    setCors(req, res);
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -23,8 +26,9 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
       return;
     }
 
-    if (req.method === "GET" && (req.url === "/health" || req.url === "/")) {
+    if (req.method === "GET" && (req.url === "/health" || req.url === "/" || req.url?.startsWith("/health?"))) {
       const state = await options.getTunnelState().catch(() => ({ state: "unknown" as const }));
+      const marker = markerFromUrl(req.url);
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -34,6 +38,8 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
           tunnel: state,
           failClosed: true,
           rpcRequests,
+          recent: recentRpcRequests(),
+          sawMarker: marker ? sawMarker(marker) : null,
         }),
       );
       return;
@@ -51,6 +57,14 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
     }
     const rawBody = Buffer.concat(chunks).toString("utf8");
     rpcRequests += 1;
+    recordRpcPayload(rawBody);
+
+    const localBody = answerLocalJsonRpc(rawBody);
+    if (localBody) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(localBody);
+      return;
+    }
 
     try {
       const result = await forwardJsonRpc(rawBody, options);
@@ -96,8 +110,25 @@ export async function simulateClearnetLeak(rpcUrl: string, log: LogSink): Promis
   }
 }
 
-function setCors(res: http.ServerResponse): void {
-  res.setHeader("access-control-allow-origin", "*");
+function setCors(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const origin = allowedCorsOrigin(typeof req.headers.origin === "string" ? req.headers.origin : undefined);
+  if (origin) {
+    res.setHeader("access-control-allow-origin", origin);
+    res.setHeader("vary", "Origin");
+  }
   res.setHeader("access-control-allow-headers", "content-type");
   res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
+  if (req.method === "OPTIONS" || req.headers["access-control-request-private-network"] === "true") {
+    res.setHeader("access-control-allow-private-network", "true");
+  }
+}
+
+function markerFromUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const marker = new URL(url, "http://127.0.0.1").searchParams.get("marker");
+    return marker && marker.trim() ? marker.trim() : null;
+  } catch {
+    return null;
+  }
 }

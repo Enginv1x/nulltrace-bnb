@@ -35,6 +35,9 @@ function parseArgs(argv: string[]): CliOptions {
   if (!Number.isInteger(opts.port) || opts.port <= 0) {
     throw new Error(`invalid --port ${opts.port}`);
   }
+  if (opts.host !== "127.0.0.1" && opts.host !== "localhost") {
+    throw new Error("proxy host must be 127.0.0.1 or localhost");
+  }
   return opts;
 }
 

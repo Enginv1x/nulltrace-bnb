@@ -5,6 +5,8 @@ import { forwardJsonRpc } from "../src/forwarder.js";
 import { extractMethods, parseJsonRpcPayload } from "../src/jsonrpc.js";
 import { ClearnetLeakError, guardedDirectFetch, isBlockedRpcHost } from "../src/leak-guard.js";
 import { createMemorySink } from "../src/logger.js";
+import { answerLocalJsonRpc } from "../src/local-rpc.js";
+import { resetRpcRequests, sawMarker } from "../src/request-log.js";
 import { createProxyServer, simulateClearnetLeak } from "../src/server.js";
 import type { MixFetchLike, TunnelState } from "../src/types.js";
 
@@ -83,6 +85,107 @@ test("forwardJsonRpc fail-closes when mixFetch throws and does not fall back", a
   assert.match(body.error.message, /fail-closed/);
   assert.equal(memory.entries[0]?.ok, false);
   assert.match(memory.entries[0]?.detail ?? "", /fail-closed/);
+});
+
+test("local chain methods answer without a mixnet round trip", () => {
+  const chain = answerLocalJsonRpc('{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}');
+  const net = answerLocalJsonRpc('{"jsonrpc":"2.0","id":2,"method":"net_version","params":[]}');
+  const other = answerLocalJsonRpc('{"jsonrpc":"2.0","id":3,"method":"eth_blockNumber","params":[]}');
+  assert.equal(JSON.parse(chain ?? "{}").result, "0x61");
+  assert.equal(JSON.parse(net ?? "{}").result, "97");
+  assert.equal(other, null);
+});
+
+test("HTTP proxy records an uncacheable marker and reports it on health", async () => {
+  resetRpcRequests();
+  let mixCalls = 0;
+  const server = createProxyServer({
+    port: 0,
+    rpcUrl: DEFAULT_RPC,
+    mixFetch: async (_url, init) => {
+      mixCalls += 1;
+      const payload = JSON.parse(String(init?.body));
+      return jsonResponse({ jsonrpc: "2.0", id: payload.id, result: "0x0" });
+    },
+    getTunnelState: ready,
+    log: createMemorySink().sink,
+  });
+  await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const marker = "0x1111111111111111111111111111111111111111";
+
+  const chain = await fetch(`http://127.0.0.1:${address.port}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+  });
+  assert.equal((await chain.json()).result, "0x61");
+  assert.equal(mixCalls, 0);
+
+  await fetch(`http://127.0.0.1:${address.port}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "eth_getTransactionCount",
+      params: [marker, "latest"],
+    }),
+  });
+  assert.equal(mixCalls, 1);
+  assert.equal(sawMarker(marker), true);
+
+  const health = await fetch(`http://127.0.0.1:${address.port}/health?marker=${marker}`);
+  const body = await health.json();
+  assert.equal(body.sawMarker, true);
+  assert.equal(body.recent.some((entry: { marker: string | null }) => entry.marker === marker), true);
+
+  const missed = await fetch(
+    `http://127.0.0.1:${address.port}/health?marker=0x2222222222222222222222222222222222222222`,
+  );
+  assert.equal((await missed.json()).sawMarker, false);
+
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+});
+
+test("HTTP proxy preflight allows the live origin and private network access", async () => {
+  const server = createProxyServer({
+    port: 0,
+    rpcUrl: DEFAULT_RPC,
+    mixFetch: async () => jsonResponse({}),
+    getTunnelState: ready,
+    log: createMemorySink().sink,
+  });
+  await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+
+  const allowed = await fetch(`http://127.0.0.1:${address.port}/health`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://nulltrace-bnb.vercel.app",
+      "access-control-request-method": "GET",
+      "access-control-request-private-network": "true",
+    },
+  });
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://nulltrace-bnb.vercel.app");
+  assert.equal(allowed.headers.get("access-control-allow-private-network"), "true");
+
+  const local = await fetch(`http://127.0.0.1:${address.port}/health`, {
+    method: "OPTIONS",
+    headers: { origin: "http://localhost:3000", "access-control-request-private-network": "true" },
+  });
+  assert.equal(local.headers.get("access-control-allow-origin"), "http://localhost:3000");
+
+  const denied = await fetch(`http://127.0.0.1:${address.port}/health`, {
+    method: "OPTIONS",
+    headers: { origin: "https://example.com" },
+  });
+  assert.equal(denied.headers.get("access-control-allow-origin"), null);
+
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
 });
 
 test("HTTP proxy forwards POST bodies and logs latency", async () => {

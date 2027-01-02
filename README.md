@@ -18,7 +18,7 @@ In the browser, a leak guard wraps `fetch` and `XMLHttpRequest`. Direct calls to
 
 `NullTraceVault` is a testnet invoice escrow. A merchant creates an invoice, the designated payer locks tUSDT or native tBNB, the merchant releases, and either party can cancel under the contract rules. `MockUSDT` (`tUSDT`) has a 500 token faucet with a one hour cooldown.
 
-Reads always go through the mixnet public client. If the injected wallet supports `eth_signTransaction`, the dApp signs offline and broadcasts the raw transaction over Nym. MetaMask does not offer that method to dApps. In that case NullTrace asks MetaMask to add a BSC Testnet network whose RPC is the local proxy at `http://127.0.0.1:8545`, then checks the proxy request counter to see whether the wallet is actually using it. Writes that would leave through a public wallet RPC are refused.
+Reads always go through the mixnet public client. If the injected wallet supports `eth_signTransaction`, the dApp signs offline and broadcasts the raw transaction over Nym. MetaMask does not offer that method to dApps. In that case NullTrace asks the wallet for `eth_getTransactionCount` on a fresh random address, then polls the local proxy until that address shows up in the proxy request log. A write goes ahead only after the proxy confirms it saw that marker. If the marker never arrives, the write is refused.
 
 ```mermaid
 flowchart LR
@@ -34,7 +34,8 @@ flowchart LR
 | Flow | Path |
 | --- | --- |
 | BSC JSON-RPC reads and signed broadcasts | Mixnet |
-| Local proxy JSON-RPC | Mixnet |
+| Local proxy `eth_chainId` and `net_version` | Answered on `127.0.0.1` so MetaMask can confirm chain 97 without a mixnet round trip |
+| Other local proxy JSON-RPC | Mixnet |
 | Mixnet IP echo (`api.ipify.org`) | Mixnet |
 | `validator.nymtech.net` topology lookup | Clearnet bootstrap |
 | Nym entry gateway WebSocket | Clearnet bootstrap |
@@ -105,8 +106,11 @@ export PRIVATE_KEY=0x...   # testnet key only; never commit it
 
 - Topology lookup and the entry gateway WebSocket are clearnet bootstrap. Nym infrastructure sees the client IP on those two flows.
 - A browser dApp cannot rewrite MetaMask's own RPC unless the wallet is pointed at the local proxy.
-- MetaMask does not support `eth_signTransaction`. Offline signing is tried first. If that fails, NullTrace adds the local proxy network and refuses the write unless the proxy request counter shows the wallet is using `http://127.0.0.1:8545`.
-- MetaMask may keep an existing chain 97 entry with a public RPC. If the counter does not move, set the Custom RPC URL to the local proxy by hand.
+- MetaMask does not support `eth_signTransaction`. Offline signing is tried first. If that fails, NullTrace asks MetaMask for the transaction count of a fresh random address and waits up to about 10 seconds for the local proxy to report that exact marker. The write is refused if the proxy cannot confirm it. A cached `eth_chainId` is not treated as proof.
+- If the wallet is not on chain 97, the vault offers Switch to BSC Testnet. The switch uses `wallet_switchEthereumChain`, and falls back to `wallet_addEthereumChain` only when the wallet does not know chain 97. Writes still abort on BSC mainnet.
+- MetaMask may keep an existing chain 97 entry with a public RPC. If the marker never shows up, set the Custom RPC URL to `http://127.0.0.1:8545` by hand.
+- Chrome may block the HTTPS vault page from calling `http://127.0.0.1:8545` until local network access is allowed. The health check times out instead of hanging, and the page explains that prompt.
+- The proxy answers `eth_chainId` and `net_version` locally. Those two replies are fixed chain 97 values, not mixnet reads. Every other method still goes through the mixnet and fail-closes if the tunnel is down.
 - mixFetch requests do not appear in a browser HAR. The leak audit HAR therefore shows bootstrap and origin traffic, not the mixnet hops themselves.
 - NullTrace hides network identity. Addresses, amounts, and invoice memos remain visible on chain.
 - Mainnet is out of scope. The app and deploy scripts abort on chain id 56.

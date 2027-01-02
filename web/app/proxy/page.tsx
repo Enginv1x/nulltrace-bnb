@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { probeLocalProxy, type ProxyHealth } from "@/lib/proxy-rpc";
+import { LOCAL_NETWORK_NOTE, probeLocalProxy, type ProxyHealth } from "@/lib/proxy-rpc";
 
 export default function ProxyGuidePage() {
   const [health, setHealth] = useState<ProxyHealth | null>(null);
@@ -35,6 +35,7 @@ export default function ProxyGuidePage() {
             ? `Proxy reachable. Tunnel ${health.tunnelState ?? "unknown"}. JSON-RPC requests ${health.rpcRequests}.`
             : "Proxy not reachable at http://127.0.0.1:8545."}
         </p>
+        {health && !health.reachable ? <p className="mt-2 text-sm text-mist">{LOCAL_NETWORK_NOTE}</p> : null}
       </section>
 
       <section className="panel p-5">
@@ -59,7 +60,11 @@ npm run self-test -w proxy`}</pre>
             Set the Custom RPC URL to <code className="font-mono text-cyan">http://127.0.0.1:8545</code>.
           </li>
           <li>Keep chainId 97 and symbol tBNB. NullTrace refuses mainnet 56.</li>
-          <li>Every JSON-RPC POST is forwarded with fail-closed mixnet routing. stdout logs method, latency, and tunnel state.</li>
+          <li>
+            <code className="font-mono text-cyan">eth_chainId</code> and <code className="font-mono text-cyan">net_version</code> are
+            answered on loopback so MetaMask can confirm chain 97 without waiting on the mixnet. Other JSON-RPC calls are forwarded
+            with fail-closed mixnet routing.
+          </li>
         </ol>
       </section>
 

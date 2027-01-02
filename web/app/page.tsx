@@ -103,7 +103,7 @@ export default function HomePage() {
         <article>
           <h2 className="text-lg font-semibold">Drop-in for dApps</h2>
           <p className="mt-2 text-sm text-mist">
-            Reads use mixFetch. Writes sign offline when the wallet allows it, otherwise they stay on the local proxy.
+            Reads use mixFetch. Writes sign offline when the wallet allows it, otherwise they stay on the local proxy after the proxy confirms a fresh wallet marker.
           </p>
         </article>
         <article>
