@@ -1,6 +1,11 @@
 import { LOCAL_PROXY_HEALTH, LOCAL_PROXY_RPC } from "./constants";
+import { proxyFetchInit } from "./proxy-fetch";
 import { markerSeen, randomMarkerAddress } from "./proxy-marker";
+import { proxyRefusalMessage, tunnelNeedsReconnect, type ProxyRefusal } from "./proxy-refusal";
 import { walletErrorCode, walletErrorMessage } from "./wallet-error";
+
+export { proxyRefusalMessage, tunnelNeedsReconnect };
+export type { ProxyRefusal };
 
 export type ProxyHealth = {
   reachable: boolean;
@@ -8,6 +13,7 @@ export type ProxyHealth = {
   failClosed: boolean;
   rpcRequests: number;
   tunnelState: string | null;
+  reconnecting: boolean;
   timedOut: boolean;
 };
 
@@ -25,6 +31,7 @@ type HealthBody = {
   failClosed?: boolean;
   rpcRequests?: number;
   tunnel?: { state?: string };
+  reconnecting?: boolean;
   sawMarker?: boolean | null;
   recent?: Array<{ marker?: string | null; params?: unknown }>;
 };
@@ -39,11 +46,14 @@ const EMPTY_HEALTH: ProxyHealth = {
   failClosed: false,
   rpcRequests: 0,
   tunnelState: null,
+  reconnecting: false,
   timedOut: false,
 };
 
 export const LOCAL_NETWORK_NOTE =
-  "Chrome can block this page from reaching 127.0.0.1 until you allow local network access. If a prompt appears, allow it, then reload. Start the local proxy first if it is not running.";
+  "Chrome can block this page from reaching 127.0.0.1 until you allow loopback access. If a prompt appears, allow it, then reload. Start the local proxy first if it is not running.";
+
+export const PROXY_RPC_NEXT_STEP = "Set this network's RPC to http://127.0.0.1:8545";
 
 export async function probeLocalProxy(): Promise<ProxyHealth> {
   const result = await fetchHealth(LOCAL_PROXY_HEALTH);
@@ -57,6 +67,7 @@ export async function probeLocalProxy(): Promise<ProxyHealth> {
     failClosed: Boolean(body.failClosed),
     rpcRequests: typeof body.rpcRequests === "number" ? body.rpcRequests : 0,
     tunnelState: body.tunnel?.state ?? null,
+    reconnecting: Boolean(body.reconnecting) || tunnelNeedsReconnect(body.tunnel?.state),
     timedOut: false,
   };
 }
@@ -100,10 +111,13 @@ export async function addProxyNetwork(): Promise<void> {
   }
 }
 
-export async function confirmWalletUsesProxy(): Promise<boolean> {
-  if (!window.ethereum) return false;
+export async function confirmWalletUsesProxy(): Promise<{ ok: true } | { ok: false; reason: ProxyRefusal }> {
+  if (!window.ethereum) return { ok: false, reason: "marker-missing" };
   const health = await probeLocalProxy();
-  if (!health.reachable) return false;
+  if (!health.reachable) return { ok: false, reason: "unreachable" };
+  if (health.reconnecting || tunnelNeedsReconnect(health.tunnelState)) {
+    return { ok: false, reason: "tunnel-down" };
+  }
 
   const marker = randomMarkerAddress(crypto.getRandomValues(new Uint8Array(20)));
   try {
@@ -117,16 +131,22 @@ export async function confirmWalletUsesProxy(): Promise<boolean> {
 
   const deadline = Date.now() + MARKER_WAIT_MS;
   while (Date.now() < deadline) {
-    if (await proxySawMarker(marker)) return true;
+    const seen = await proxySawMarker(marker);
+    if (seen === "unreachable") return { ok: false, reason: "unreachable" };
+    if (seen === "seen") return { ok: true };
     await sleep(MARKER_POLL_MS);
   }
-  return false;
+  const latest = await probeLocalProxy();
+  if (!latest.reachable) return { ok: false, reason: "unreachable" };
+  if (latest.reconnecting || tunnelNeedsReconnect(latest.tunnelState)) return { ok: false, reason: "tunnel-down" };
+  return { ok: false, reason: "marker-missing" };
 }
 
 export function describeWritePath(input: {
   proxyReachable: boolean;
   walletUsesProxy: boolean | null;
   offlineSignLikely: boolean;
+  tunnelReconnecting?: boolean;
 }): WritePath {
   if (input.offlineSignLikely) {
     return {
@@ -142,6 +162,14 @@ export function describeWritePath(input: {
       label: "Next write: MetaMask RPC is the local NullTrace proxy, so the broadcast stays on Nym.",
       proxyReachable: input.proxyReachable,
       walletUsesProxy: true,
+    };
+  }
+  if (input.proxyReachable && input.tunnelReconnecting) {
+    return {
+      kind: "unavailable",
+      label: "Reconnecting to the mixnet. Writes stay blocked until the proxy tunnel is ready.",
+      proxyReachable: true,
+      walletUsesProxy: input.walletUsesProxy,
     };
   }
   if (input.proxyReachable) {
@@ -180,22 +208,17 @@ async function addBscTestnetChain(): Promise<void> {
   }
 }
 
-async function proxySawMarker(marker: string): Promise<boolean> {
+async function proxySawMarker(marker: string): Promise<"seen" | "missing" | "unreachable"> {
   const result = await fetchHealth(`${LOCAL_PROXY_HEALTH}?marker=${encodeURIComponent(marker)}`);
-  if (!result.ok) return false;
-  return markerSeen(result.body, marker);
+  if (!result.ok) return "unreachable";
+  return markerSeen(result.body, marker) ? "seen" : "missing";
 }
 
 async function fetchHealth(url: string): Promise<{ ok: true; body: HealthBody } | { ok: false; timedOut: boolean }> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
   try {
-    const response = await fetch(url, {
-      method: "GET",
-      cache: "no-store",
-      signal: controller.signal,
-      targetAddressSpace: "local",
-    } as RequestInit);
+    const response = await fetch(url, proxyFetchInit(controller.signal));
     if (!response.ok) return { ok: false, timedOut: false };
     return { ok: true, body: (await response.json()) as HealthBody };
   } catch (err) {

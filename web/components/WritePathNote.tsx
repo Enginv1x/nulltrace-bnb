@@ -1,13 +1,15 @@
 "use client";
 
-import { LOCAL_NETWORK_NOTE, type WritePath } from "@/lib/proxy-rpc";
+import { LOCAL_NETWORK_NOTE, PROXY_RPC_NEXT_STEP, type WritePath } from "@/lib/proxy-rpc";
 
 export function WritePathNote({
   path,
   busy,
   error,
   proxyTimedOut,
+  tunnelReconnecting,
   needsSwitch,
+  showRpcStep,
   onEnableProxy,
   onSwitchChain,
 }: {
@@ -15,15 +17,19 @@ export function WritePathNote({
   busy: boolean;
   error: string | null;
   proxyTimedOut: boolean;
+  tunnelReconnecting: boolean;
   needsSwitch: boolean;
+  showRpcStep: boolean;
   onEnableProxy: () => void;
   onSwitchChain: () => void;
 }) {
   return (
     <div className="mt-4 rounded-lg border border-line bg-obsidian/50 px-3 py-2 text-sm text-mist">
       <div>{path.label}</div>
+      {tunnelReconnecting ? <p className="mt-2">Reconnecting to the mixnet.</p> : null}
       {!path.proxyReachable ? <p className="mt-2">{LOCAL_NETWORK_NOTE}</p> : null}
       {proxyTimedOut ? <p className="mt-2">The proxy health check timed out before 127.0.0.1 answered.</p> : null}
+      {showRpcStep ? <p className="mt-2 text-frost">{PROXY_RPC_NEXT_STEP}</p> : null}
       <div className="mt-2 flex flex-wrap gap-2">
         {needsSwitch ? (
           <button className="btn-mix" disabled={busy} onClick={onSwitchChain}>

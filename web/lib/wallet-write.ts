@@ -11,7 +11,7 @@ import { bscTestnet } from "viem/chains";
 import { PRIMARY_RPC, VIEM_TIMEOUT_MS } from "./constants";
 import { recordFlow } from "./flow-log";
 import { mixnetFetch } from "./mix-rpc";
-import { confirmWalletUsesProxy, switchToBscTestnet } from "./proxy-rpc";
+import { confirmWalletUsesProxy, proxyRefusalMessage, switchToBscTestnet } from "./proxy-rpc";
 import { isUserRejected, walletErrorMessage } from "./wallet-error";
 
 export const mixnetPublicClient = createPublicClient({
@@ -65,10 +65,8 @@ async function sendViaWalletRpc(opts: {
   if (!wallet) throw new Error("Connect an injected wallet first");
 
   const usesProxy = await confirmWalletUsesProxy();
-  if (!usesProxy) {
-    throw new Error(
-      "MetaMask cannot sign offline, and the local proxy did not see a fresh wallet request. Point the BSC Testnet RPC at http://127.0.0.1:8545, then retry.",
-    );
+  if (!usesProxy.ok) {
+    throw new Error(proxyRefusalMessage(usesProxy.reason));
   }
 
   const started = performance.now();

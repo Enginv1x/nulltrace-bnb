@@ -196,7 +196,9 @@ export default function VaultPage() {
           busy={writePath.busy}
           error={writePath.error}
           proxyTimedOut={writePath.proxyTimedOut}
+          tunnelReconnecting={writePath.tunnelReconnecting}
           needsSwitch={Boolean(isConnected && chainId && chainId !== 97)}
+          showRpcStep={writePath.showRpcStep && chainId === 97}
           onEnableProxy={() => void writePath.enableProxyNetwork()}
           onSwitchChain={() => void writePath.switchChain()}
         />

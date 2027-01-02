@@ -36,6 +36,7 @@ export function createProxyServer(options: ProxyServerOptions): http.Server {
           service: "nulltrace-proxy",
           rpc: options.rpcUrl,
           tunnel: state,
+          reconnecting: state.state !== "ready",
           failClosed: true,
           rpcRequests,
           recent: recentRpcRequests(),

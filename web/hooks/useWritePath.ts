@@ -6,6 +6,7 @@ import {
   confirmWalletUsesProxy,
   describeWritePath,
   probeLocalProxy,
+  proxyRefusalMessage,
   switchToBscTestnet,
   type WritePath,
 } from "@/lib/proxy-rpc";
@@ -18,15 +19,19 @@ export function useWritePath(walletConnected: boolean) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [proxyTimedOut, setProxyTimedOut] = useState(false);
+  const [tunnelReconnecting, setTunnelReconnecting] = useState(false);
+  const [showRpcStep, setShowRpcStep] = useState(false);
 
   const refresh = useCallback(async () => {
     const health = await probeLocalProxy();
     setProxyTimedOut(health.timedOut);
+    setTunnelReconnecting(health.reachable && health.reconnecting);
     setPath((current) =>
       describeWritePath({
         proxyReachable: health.reachable,
         walletUsesProxy: health.reachable ? current.walletUsesProxy : false,
         offlineSignLikely: false,
+        tunnelReconnecting: health.reachable && health.reconnecting,
       }),
     );
   }, []);
@@ -44,19 +49,20 @@ export function useWritePath(walletConnected: boolean) {
     setError(null);
     try {
       await addProxyNetwork();
-      const usesProxy = walletConnected ? await confirmWalletUsesProxy() : null;
+      const confirmed = walletConnected ? await confirmWalletUsesProxy() : null;
       const health = await probeLocalProxy();
       setProxyTimedOut(health.timedOut);
+      setTunnelReconnecting(health.reachable && health.reconnecting);
       setPath(
         describeWritePath({
           proxyReachable: health.reachable,
-          walletUsesProxy: usesProxy,
+          walletUsesProxy: confirmed ? confirmed.ok : null,
           offlineSignLikely: false,
+          tunnelReconnecting: health.reachable && health.reconnecting,
         }),
       );
-      if (walletConnected && !usesProxy) {
-        setError("The proxy did not see the wallet marker. Set the BSC Testnet RPC to http://127.0.0.1:8545 and retry.");
-      }
+      if (confirmed && !confirmed.ok) setError(proxyRefusalMessage(confirmed.reason));
+      if (confirmed?.ok) setShowRpcStep(false);
     } catch (err) {
       setError(walletErrorMessage(err));
     } finally {
@@ -69,6 +75,7 @@ export function useWritePath(walletConnected: boolean) {
     setError(null);
     try {
       await switchToBscTestnet();
+      setShowRpcStep(true);
     } catch (err) {
       setError(walletErrorMessage(err));
     } finally {
@@ -76,5 +83,5 @@ export function useWritePath(walletConnected: boolean) {
     }
   }, []);
 
-  return { path, busy, error, proxyTimedOut, refresh, enableProxyNetwork, switchChain };
+  return { path, busy, error, proxyTimedOut, tunnelReconnecting, showRpcStep, refresh, enableProxyNetwork, switchChain };
 }

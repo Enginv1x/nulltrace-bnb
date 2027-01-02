@@ -32,7 +32,9 @@ export default function ProxyGuidePage() {
         </p>
         <p className="mt-3 font-mono text-xs text-mist">
           {health?.reachable
-            ? `Proxy reachable. Tunnel ${health.tunnelState ?? "unknown"}. JSON-RPC requests ${health.rpcRequests}.`
+            ? health.reconnecting
+              ? "Proxy reachable. Reconnecting to the mixnet."
+              : `Proxy reachable. Tunnel ${health.tunnelState ?? "unknown"}. JSON-RPC requests ${health.rpcRequests}.`
             : "Proxy not reachable at http://127.0.0.1:8545."}
         </p>
         {health && !health.reachable ? <p className="mt-2 text-sm text-mist">{LOCAL_NETWORK_NOTE}</p> : null}

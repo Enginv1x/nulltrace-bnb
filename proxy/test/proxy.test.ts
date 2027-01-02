@@ -7,6 +7,7 @@ import { ClearnetLeakError, guardedDirectFetch, isBlockedRpcHost } from "../src/
 import { createMemorySink } from "../src/logger.js";
 import { answerLocalJsonRpc } from "../src/local-rpc.js";
 import { resetRpcRequests, sawMarker } from "../src/request-log.js";
+import { nextBackoffMs, tunnelShouldRestart } from "../src/reconnect.js";
 import { createProxyServer, simulateClearnetLeak } from "../src/server.js";
 import type { MixFetchLike, TunnelState } from "../src/types.js";
 
@@ -241,9 +242,19 @@ test("HTTP proxy health endpoint reports fail-closed mode", async () => {
   assert.equal(body.ok, true);
   assert.equal(body.failClosed, true);
   assert.equal(body.tunnel.state, "ready");
+  assert.equal(body.reconnecting, false);
   assert.equal(body.rpcRequests, 0);
 
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+});
+
+test("tunnel restart backoff grows and then caps", () => {
+  assert.equal(nextBackoffMs(1), 1000);
+  assert.equal(nextBackoffMs(2), 2000);
+  assert.equal(nextBackoffMs(3), 4000);
+  assert.equal(nextBackoffMs(8), 30_000);
+  assert.equal(tunnelShouldRestart("failed"), true);
+  assert.equal(tunnelShouldRestart("ready"), false);
 });
 
 test("invalid JSON-RPC is rejected without contacting the mixnet", async () => {
